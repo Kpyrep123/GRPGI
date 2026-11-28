@@ -19,6 +19,8 @@ const checks = [
   ['tests/combat-runtime-v312.dom.mjs'],
   ['tests/grenades-v321.dom.mjs'],
   ['tests/combat-hud-v226.dom.mjs'],
+  ['tests/combat-display-v322.dom.mjs'],
+  ['tests/combat-health-v322.dom.mjs'],
   ['tests/v140-world-integrity.cjs'],
   ['tests/world-sync-v300.cjs'],
   ['tests/world-sync-v301.cjs'],

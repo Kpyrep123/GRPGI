@@ -725,3 +725,18 @@ body.combat-stability-v108 #gm-dock-btn {
 .battle-loot-reveal [data-rarity="legendary"] { color: #ffd783; }
 @keyframes battle-loot-reveal { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .battle-loot-reveal { animation: none; } }
+
+/* Token labels: no plate; text outline remains readable over light map artwork. */
+.scene-token-v104 .combat-token-name,
+.player-scene-token-name-v104 {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  -webkit-text-stroke: .65px #080b10;
+  paint-order: stroke fill;
+  text-shadow: -1px 0 #080b10, 1px 0 #080b10, 0 -1px #080b10, 0 1px #080b10;
+}
+.scene-token-v104 .combat-token-name { font-size: 5px; }
+.player-scene-token-name-v104 { font-size: 8px; }

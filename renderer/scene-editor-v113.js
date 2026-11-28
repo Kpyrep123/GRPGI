@@ -106,6 +106,7 @@
   normalizeCombatScene = function(scene = {}) {
     const next = normalizeSceneBefore104(scene);
     next.playerCameraMode247=scene.playerCameraMode247==='full'?'full':'mirror';
+    next.showTokenNames322=scene.showTokenNames322!==false;
     next.playerSides231=Object.fromEntries(Object.entries(scene.playerSides231||{}).filter(([,side])=>[90,180,270].includes(side)));
     next.category = String(scene.category || next.category || 'Общее').trim() || 'Общее';
     next.parentId = String(scene.parentId || next.parentId || '').trim();
@@ -191,7 +192,7 @@
       stunned:Boolean(legacyConditionsV138.stunned),
       grappled:Boolean(legacyConditionsV138.grappled),
       unconscious:Boolean(legacyConditionsV138.unconscious),
-      handsBusy:Boolean(legacyConditionsV138.handsBusy)
+      cannotHeal:Boolean(legacyConditionsV138.cannotHeal),handsBusy:Boolean(legacyConditionsV138.handsBusy)
     };
     next.proneV122=next.conditionsV138.prone;
     next.movementModeV138=['ground','flight','swim','climb'].includes(String(token.movementModeV138||token.movementMode||''))?String(token.movementModeV138||token.movementMode):'ground';
@@ -254,7 +255,7 @@
 
   // A root operation has one durable identity. Retries write its result, never rerun its logic.
   let operation194=null,recovery194=null,navigation194=null,retrying194=false;
-  const profileFields194=['stats','inventory','equipmentSlots','implantSlots','installedImplantIds','weaponMagazines','itemStateV138','traumaV195','combatState093','inventoryBaseSlots','carryBase','baseImplantSlots','inventorySize','carryWeightMax','implantSlotCount'];
+  const profileFields194=['stats','modifiers','inventory','equipmentSlots','implantSlots','installedImplantIds','weaponMagazines','itemStateV138','traumaV195','combatState093','inventoryBaseSlots','carryBase','baseImplantSlots','inventorySize','carryWeightMax','implantSlotCount'];
   function profiles194(){return Object.fromEntries(Object.entries(App.state?.users||{}).filter(([,u])=>u.role!=='gm').map(([id,u])=>[id,Object.fromEntries(profileFields194.filter(k=>u[k]!==undefined).map(k=>[k,clone(u[k])]))]));}
   function changedProfiles194(){
     const before=operation194?.startProfiles||{},current=profiles194();
@@ -852,10 +853,13 @@
   const canActBefore191=Combat.canActWithToken.bind(Combat),currentBefore191=Combat.getCurrentTurnToken.bind(Combat);
   Combat.canActWithToken=function(token){if(withdrawn194(token)||token?.dead229||conditionStateV138(token||{}).unconscious||conditionStateV138(token||{}).dying)return false;if(!activeMap193())return false;return !inBattle191()?Boolean(token&&this.isDm()&&num(token.hpCurrent)>0):canActBefore191(token);};
   Combat.getCurrentTurnToken=function(){const token=activeMap193()&&inBattle191()?currentBefore191():null;return withdrawn194(token)?null:token;};
+  function playerNamesButton322(scene){
+    return `<button type="button" data-player-names322 aria-pressed="${scene.showTokenNames322!==false}" title="Показать или скрыть подписи токенов на втором экране">ИМЕНА ИГРОКАМ · ${scene.showTokenNames322===false?'ВЫКЛ':'ВКЛ'}</button>`;
+  }
   function renderSession191(scene,runtime){
-    const token=selectedToken104(),mods=list(token?.timedModifiersV122),conditions=token?Object.entries(conditionStateV138(token)).filter(([,v])=>v).map(([k])=>({dying:'Умирает',stabilized:'Стабилизирован',prone:'Лежит',stunned:'Оглушён',grappled:'Захвачен',unconscious:'Без сознания',handsBusy:'Руки заняты'})[k]||k):[];
+    const token=selectedToken104(),mods=list(token?.timedModifiersV122),conditions=token?Object.entries(conditionStateV138(token)).filter(([,v])=>v).map(([k])=>({dying:'Умирает',stabilized:'Стабилизирован',prone:'Лежит',stunned:'Оглушён',grappled:'Захвачен',unconscious:'Без сознания',cannotHeal:'Лечение запрещено',handsBusy:'Руки заняты'})[k]||k):[];
     const movement=token?movementState198(token,scene):null;
-    return `<section class="scene-session-v191" aria-label="Режим и ресурсы участника"><div><b>${!activeMap193()?'ПОДГОТОВКА КАРТЫ':inBattle191(scene)?'БОЕВОЙ РЕЖИМ':'ОБЫЧНЫЙ РЕЖИМ'}</b><button class="secondary" type="button" data-battle-mode191>${inBattle191(scene)?'ПРИОСТАНОВИТЬ БОЙ':runtime.battleStarted191?'ПРОДОЛЖИТЬ БОЙ':'НАЧАТЬ БОЙ'}</button><button class="primary" type="button" data-publish191>ПОКАЗАТЬ ИГРОКАМ</button><span>На экране: ${html(COMBAT_SCENES[local.store?.publishedSceneId191]?.name||'ничего не опубликовано')}</span></div><div>${token?`<strong>${html(token.name)}</strong>${withdrawn194(token)?'<span>ВЫВЕДЕН ИЗ БОЯ</span>':''}<span>${isControlledDevice200(token)?'Операция по команде':'Действие'}: ${isControlledDevice200(token)&&inBattle191(scene)?canCombatAct129(token)?'доступна':'недоступна':!inBattle191(scene)?'без лимита':token.actionUsed?'потрачено':'доступно'}</span><span>Реакция: ${isControlledDevice200(token)?'нет собственной':token.reactionUsedV119?'потрачена':reactionBlocked195(token)?'недоступна из-за травмы':reactionAvailable195(token)?'доступна':'недоступна'}</span><span>Движение: ${!inBattle191(scene)?'без лимита':movement.remaining}</span>${!isControlledDevice200(token)?`<span>DroneActions: ${droneActions225(token)}</span>`:''}${token.dashUsedV198&&inBattle191(scene)?'<span>РЫВОК · движение ×2</span>':''}${movement.carries?`<span title="Грузоподъёмность в бою: 5 + 2 × Сила и модификаторы">Вес ${movement.weight.toFixed(2)} / ${movement.capacity.toFixed(2)}${movement.factor<1?' · ПЕРЕГРУЗ':''}</span>`:''}${injurySeverity129(token)?`<span title="${html(INJURY_LABELS_V129[injurySeverity129(token)]||'без штрафов')}">ТРАВМА ${injurySeverity129(token)} · проверки −${injuryCheckPenalty129(token)}${injuryDisadvantage129(token)?' · ПОМЕХА':''}</span>`:''}${token.burstStateV122?`<span>Продолжение очереди: выстрел ${token.burstStateV122.nextShot} / ${token.burstStateV122.maxShots} · смен целей ${num(token.burstStateV122.targetSwitches)}</span>`:''}${mods.map(m=>`<span title="До конца хода владельца">${html(m.name||m.id)} · ${m.remainingTurns} ход.</span>`).join('')}${conditions.length?`<span>Состояния: ${html(conditions.join(', '))}</span>`:''}`:'Выберите участника'}<span role="status" data-operation191>${html(operationReason191()||'Готово')}</span></div></section>`;
+    return `<section class="scene-session-v191" aria-label="Режим и ресурсы участника"><div><b>${!activeMap193()?'ПОДГОТОВКА КАРТЫ':inBattle191(scene)?'БОЕВОЙ РЕЖИМ':'ОБЫЧНЫЙ РЕЖИМ'}</b><button class="secondary" type="button" data-battle-mode191>${inBattle191(scene)?'ПРИОСТАНОВИТЬ БОЙ':runtime.battleStarted191?'ПРОДОЛЖИТЬ БОЙ':'НАЧАТЬ БОЙ'}</button><button class="primary" type="button" data-publish191>ПОКАЗАТЬ ИГРОКАМ</button>${playerNamesButton322(scene)}<span>На экране: ${html(COMBAT_SCENES[local.store?.publishedSceneId191]?.name||'ничего не опубликовано')}</span></div><div>${token?`<strong>${html(token.name)}</strong>${withdrawn194(token)?'<span>ВЫВЕДЕН ИЗ БОЯ</span>':''}<span>${isControlledDevice200(token)?'Операция по команде':'Действие'}: ${isControlledDevice200(token)&&inBattle191(scene)?canCombatAct129(token)?'доступна':'недоступна':!inBattle191(scene)?'без лимита':token.actionUsed?'потрачено':'доступно'}</span><span>Реакция: ${isControlledDevice200(token)?'нет собственной':token.reactionUsedV119?'потрачена':reactionBlocked195(token)?'недоступна из-за травмы':reactionAvailable195(token)?'доступна':'недоступна'}</span><span>Движение: ${!inBattle191(scene)?'без лимита':movement.remaining}</span>${!isControlledDevice200(token)?`<span>DroneActions: ${droneActions225(token)}</span>`:''}${token.dashUsedV198&&inBattle191(scene)?'<span>РЫВОК · движение ×2</span>':''}${movement.carries?`<span title="Грузоподъёмность в бою: 5 + 2 × Сила и модификаторы">Вес ${movement.weight.toFixed(2)} / ${movement.capacity.toFixed(2)}${movement.factor<1?' · ПЕРЕГРУЗ':''}</span>`:''}${injurySeverity129(token)?`<span title="${html(INJURY_LABELS_V129[injurySeverity129(token)]||'без штрафов')}">ТРАВМА ${injurySeverity129(token)} · проверки −${injuryCheckPenalty129(token)}${injuryDisadvantage129(token)?' · ПОМЕХА':''}</span>`:''}${token.burstStateV122?`<span>Продолжение очереди: выстрел ${token.burstStateV122.nextShot} / ${token.burstStateV122.maxShots} · смен целей ${num(token.burstStateV122.targetSwitches)}</span>`:''}${mods.map(m=>`<span title="До конца хода владельца">${html(m.name||m.id)} · ${m.remainingTurns} ход.</span>`).join('')}${conditions.length?`<span>Состояния: ${html(conditions.join(', '))}</span>`:''}`:'Выберите участника'}<span role="status" data-operation191>${html(operationReason191()||'Готово')}</span></div></section>`;
   }
   Combat.nextTurn = async function(options={}) {
     const runtime = this.getRuntime();
@@ -990,11 +994,11 @@
   // World Config edits baseStats only; combat ranges are derived by Stats Engine.
 
   function equipmentItem105(id) { const item=id?normalizeEquipmentItemV2(Data.getItem?.(id)||EQUIPMENT?.[id]||{}):null;return item&&window.GRPGGrenadeCatalogV321?window.GRPGGrenadeCatalogV321.upgrade(item):item; }
-  const CONDITION_NAMES_V138=new Set(['dying','stabilized','prone','stunned','grappled','unconscious','handsBusy']);
+  const CONDITION_NAMES_V138=new Set(['dying','stabilized','prone','stunned','grappled','unconscious','handsBusy','cannotHeal']);
   function conditionStateV138(token={}){
     window.GRPGCombatStateV291.stripMorale(token);
     const source=token.conditionsV138&&typeof token.conditionsV138==='object'?token.conditionsV138:{};
-    token.conditionsV138={dying:Boolean(source.dying),stabilized:Boolean(source.stabilized),prone:Boolean(source.prone??token.proneV122),stunned:Boolean(source.stunned),grappled:Boolean(source.grappled),unconscious:Boolean(source.unconscious),handsBusy:Boolean(source.handsBusy)};
+    token.conditionsV138={dying:Boolean(source.dying),stabilized:Boolean(source.stabilized),prone:Boolean(source.prone??token.proneV122),stunned:Boolean(source.stunned),grappled:Boolean(source.grappled),unconscious:Boolean(source.unconscious),cannotHeal:Boolean(source.cannotHeal),handsBusy:Boolean(source.handsBusy)};
     token.proneV122=token.conditionsV138.prone;
     return token.conditionsV138;
   }
@@ -1197,9 +1201,9 @@
     syncTraumaProfile195(token);
   }
   async function treatInjury195(){
-    const token=selectedToken104();if(!token||!Combat.isDm()||!activeMap193()||!Trauma195.ensure(token).injuryPoints)return;
+    const token=selectedToken104();if(!token||!Combat.isDm()||!activeMap193()||!Trauma195.ensure(token).injuryPoints)return;if(window.GRPGCombatStateV291.cannotHeal(token)){Toast.show('Лечение запрещено действующим эффектом','info');return;}
     const amount=await combatModal119({title:'Лечение травмы',subtitle:`${token.name}: степень ${injurySeverity129(token)}. HP и потраченная реакция не восстанавливаются.`,body:`<label class="field">Снять пунктов<input class="input" required type="number" min="1" max="${Trauma195.ensure(token).injuryPoints}" value="1" name="injuryHeal195"/></label>`,confirm:'ЛЕЧИТЬ ТРАВМУ',decline:'ОТМЕНИТЬ',read:form=>Number(form.elements.injuryHeal195.value)});
-    if(amount===null)return;const change=Trauma195.healPoints(token,amount);syncTraumaProfile195(token);appendCombatLog105(Combat.getRuntime(),`${token.name}: лечение травмы, пункты ${change.beforePoints} → ${change.afterPoints}/10, степень ${change.before} → ${change.after}.`);await checkpointCombat120('Лечение травмы',true);Combat.render();
+    if(amount===null)return;if(window.GRPGCombatStateV291.cannotHeal(token)){Toast.show('Лечение запрещено действующим эффектом','info');return;}const change=Trauma195.healPoints(token,amount);syncTraumaProfile195(token);appendCombatLog105(Combat.getRuntime(),`${token.name}: лечение травмы, пункты ${change.beforePoints} → ${change.afterPoints}/10, степень ${change.before} → ${change.after}.`);await checkpointCombat120('Лечение травмы',true);Combat.render();
   }
   function injuryReminder195(token){const e=Trauma195.effects(token||{});return Trauma195.ensure(token).injuryPoints?`<div class="small-note scene-injury-note-v195">Травма ${e.degree} — ${Trauma195.ensure(token).injuryPoints}/10: ${html(INJURY_LABELS_V129[e.degree]||'без штрафов')}. Штраф относится к проверкам; ввод урона сам по себе не уменьшается.</div>`:'';}
   function operatorForDrone129(drone,runtime=Combat.getRuntime()){return list(runtime?.tokens).find(row=>String(row.id)===String(drone?.operatorTokenIdV129||drone?.droneCommandV129?.operatorTokenId||''))||null;}
@@ -2203,16 +2207,38 @@
     if(!local.cameraRuntime || typeof local.cameraRuntime!=='object')local.cameraRuntime=Object.create(null);
     if(!local.cameraRuntime[key]){
       const saved=local.store?.cameraByScene?.[key]||{};
-      local.cameraRuntime[key]={zoom:clamp104(saved.zoom??1,.45,3.5),panX:num(saved.panX,0),panY:num(saved.panY,0)};
+      local.cameraRuntime[key]={zoom:window.GRPGCombatPresentationV227.zoom(saved.zoom??1),panX:num(saved.panX,0),panY:num(saved.panY,0)};
     }
     const view=local.cameraRuntime[key];
-    view.zoom=clamp104(view.zoom,.45,3.5);view.panX=num(view.panX,0);view.panY=num(view.panY,0);
+    view.zoom=window.GRPGCombatPresentationV227.zoom(view.zoom);view.panX=num(view.panX,0);view.panY=num(view.panY,0);
     return view;
   }
+  // Keep cursor-anchored zoom and panning without imposing an upper zoom limit.
+  Combat.clampViewState=function(view,viewportEl){
+    if(!view)return {zoom:1,panX:0,panY:0};
+    const metrics=this.getBoardMetrics(viewportEl),zoom=window.GRPGCombatPresentationV227.zoom(view.zoom);
+    const width=Math.max(1,num(metrics.boardWidth||metrics.viewportWidth,1)),height=Math.max(1,num(metrics.boardHeight||metrics.viewportHeight,1));
+    const extent=Math.max(.18,(zoom-1)*.62+.18);
+    Object.assign(view,{zoom,panX:clamp104(view.panX,-width*extent,width*extent),panY:clamp104(view.panY,-height*extent,height*extent),viewportWidth:metrics.viewportWidth,viewportHeight:metrics.viewportHeight,boardWidth:width,boardHeight:height});
+    return view;
+  };
+  Combat.handleViewWheel=function(event,viewportEl=document.getElementById('combat-stage-viewport')){
+    const sceneId=this.getSceneIdForView(),viewport=viewportEl||document.getElementById('combat-stage-viewport');
+    if(!sceneId||!viewport)return;
+    event.preventDefault();this.syncViewportBoardFrame(this.getScene(),viewport);
+    const view=this.getViewState(sceneId),frame=document.getElementById('combat-stage-board-frame'),rect=(frame||viewport).getBoundingClientRect();
+    const previous=window.GRPGCombatPresentationV227.zoom(view.zoom),candidate=previous*(event.deltaY<0?1.12:.89);
+    if(!Number.isFinite(candidate))return;
+    const next=window.GRPGCombatPresentationV227.zoom(candidate),ratio=next/previous;
+    if(Math.abs(next-previous)<.0001)return;
+    view.panX-= (event.clientX-rect.left-rect.width/2-view.panX)*(ratio-1);
+    view.panY-= (event.clientY-rect.top-rect.height/2-view.panY)*(ratio-1);
+    view.zoom=next;this.clampViewState(view,viewport);this.applyViewTransform(viewport);this.queueViewStateSave(sceneId);
+  };
   Combat.getViewState=function(sceneId=this.getSceneIdForView?.()){return cameraState108(sceneId);};
   Combat.getViewTransform=function(sceneId=this.getSceneIdForView?.()){
     const view=cameraState108(sceneId);
-    return `translate(${num(view.panX,0).toFixed(1)}px, ${num(view.panY,0).toFixed(1)}px) scale(${clamp104(view.zoom, .45, 3.5).toFixed(3)})`;
+    return `translate(${num(view.panX,0).toFixed(1)}px, ${num(view.panY,0).toFixed(1)}px) scale(${window.GRPGCombatPresentationV227.zoom(view.zoom).toFixed(3)})`;
   };
   Combat.applyViewTransform=function(viewportEl=document.getElementById('combat-stage-viewport')){
     const stage=document.getElementById('combat-stage'),viewport=viewportEl||document.getElementById('combat-stage-viewport');
@@ -2221,7 +2247,7 @@
     view.viewportWidth=num(metrics.viewportWidth,viewport.clientWidth||0);view.viewportHeight=num(metrics.viewportHeight,viewport.clientHeight||0);view.boardWidth=num(metrics.boardWidth,0);view.boardHeight=num(metrics.boardHeight,0);
     stage.style.transform=this.getViewTransform(sceneId);
     const scene=this.getScene();
-    if(scene)stage.style.setProperty('--scene-grid-stroke-v232',window.GRPGUnitSizeV184.gridStroke(scene.width,scene.height,view.boardWidth,view.boardHeight,clamp104(view.zoom,.45,3.5)));
+    if(scene)stage.style.setProperty('--scene-grid-stroke-v232',window.GRPGUnitSizeV184.gridStroke(scene.width,scene.height,view.boardWidth,view.boardHeight,window.GRPGCombatPresentationV227.zoom(view.zoom)));
     viewport.classList.toggle('is-panning',Boolean(this.viewDragState));
     if(sceneId)this.queuePlayerDisplayMirrorUpdate?.(sceneId);
   };
@@ -2712,7 +2738,7 @@
     return `<section class="battle-weapons-v226" aria-label="Оружие и боезапас"><h3>ВООРУЖЕНИЕ</h3><div class="battle-weapon-list-v226">${battleWeaponRows226(token).map(({weapon,magazine,rounds,loads,selected,broken,jammed,effects})=>`<button type="button" class="battle-weapon-v226 ${selected?'is-selected':''}" data-battle-weapon226="${html(weapon.id)}" aria-pressed="${selected}" ${token.burstStateV122||isControlledDevice200(token)?'disabled':''} title="${html(weapon.name)} · ${html(weapon.damage||'—')} урона · ${hexLabel109(num(weapon.range ?? token.attackRange ?? DEFAULT_ATTACK_WORLD))}">${portrait226(weapon)}<span><b>${html(weapon.name||'Безоружная атака')}</b><small>Урон ${html(weapon.damage||'—')} · ${hexLabel109(num(weapon.range ?? token.attackRange ?? DEFAULT_ATTACK_WORLD))}</small>${magazine.size?`<strong class="${magazine.loaded?'':'is-empty'}">${magazine.loaded}<em> / ${magazine.size}</em></strong><small>Запас: ${rounds} патр. ≈ ${loads} полн. магаз.</small><small>${html(ammoForWeapon118(weapon,magazine)?.name||'Патроны не выбраны')}</small>`:'<small>Без магазина</small>'}${effects.length?`<small title="${html(effects.join(' · '))}">${html(effects.join(' · '))}</small>`:''}${broken?'<small class="battle-danger-v226">СЛОМАНО</small>':jammed?'<small class="battle-danger-v226">ОТКАЗ</small>':''}</span></button>`).join('')||'<p>Оружие отсутствует</p>'}</div></section>`;
   }
   function renderBattleStatus226(token){
-    const labels={dying:`Умирает · УКС ${num(token.critical229?.damage)} · сложность ${window.GRPGCombatRulesV119.stabilizationDifficulty(token)}`,stabilized:'Стабилизирован',prone:'Лежит',stunned:'Оглушён',grappled:'Захвачен',unconscious:'Без сознания',handsBusy:'Руки заняты'};
+    const labels={dying:`Умирает · УКС ${num(token.critical229?.damage)} · сложность ${window.GRPGCombatRulesV119.stabilizationDifficulty(token)}`,stabilized:'Стабилизирован',prone:'Лежит',stunned:'Оглушён',grappled:'Захвачен',unconscious:'Без сознания',cannotHeal:'Лечение запрещено',handsBusy:'Руки заняты'};
     const states=Object.entries(conditionStateV138(token)).filter(([,value])=>value).map(([key])=>`<span class="battle-effect-v226 is-condition">${html(labels[key]||key)}</span>`);
     if(token.dead229)states.push('<span class="battle-effect-v226 is-condition">Погиб</span>');
     if(token.aim229)states.push(`<span class="battle-effect-v226">Прицеливание +${token.aim229.bonus}</span>`);
@@ -2722,10 +2748,57 @@
     if(Trauma195.ensure(token).injuryPoints)states.push(`<span class="battle-effect-v226 is-condition" title="${html(INJURY_LABELS_V129[injurySeverity129(token)]||'без штрафов')}">Травма ${injurySeverity129(token)} — ${Trauma195.ensure(token).injuryPoints}/10 · проверки −${injuryCheckPenalty129(token)}</span>`);
     for(const modifier of list(token.timedModifiersV122)){
       const details=list(modifier.effects).map(effect=>{const key=effect.property||effect.target,label=window.GRPGStatsV113?.TARGETS?.find(row=>row[0]===key)?.[1]||'Эффект',value=effect.value;return `${label}: ${num(value)>0?'+':''}${value??''}`;}).join(', ');
-      states.push(`<span class="battle-effect-v226" title="${html(details)}">${html(modifier.name||modifier.id)}${details?` · ${html(details)}`:''} <b>${num(modifier.remainingTurns)} ход.</b></span>`);
+      states.push(`<span class="battle-effect-v226" title="${html(details)}">${html(modifier.name||modifier.id)}${details?` · ${html(details)}`:''} <b>${modifier.duration204?.scope==='manual'?'Бессрочно':modifier.duration204?.scope==='battle'?'До нового боя':modifier.duration204?.scope==='scene'?'До новой сцены':num(modifier.duration204?.remaining??modifier.remainingTurns)+' ход.'}</b></span>`);
     }
-    return `<div class="battle-effects-v226" aria-label="Состояния и модификаторы">${states.join('')||'<span class="battle-neutral-v226">Нет активных состояний и временных модификаторов</span>'}</div>`;
+    return `<div class="battle-effects-v226" aria-label="Состояния и модификаторы">${token.playerId&&Combat.isDm()?modifierButton322(token.playerId):''}${states.join('')||'<span class="battle-neutral-v226">Нет активных состояний и временных модификаторов</span>'}</div>`;
   }
+  function modifierTokens322(playerId){
+    return Object.keys(COMBAT_SCENES).flatMap(id=>list(Combat.getRuntime(id)?.tokens)).filter(t=>t.playerId===playerId);
+  }
+  function modifierRows322(playerId){
+    const user=App.state.users?.[playerId];if(!user)return [];
+    const token=list(Combat.getRuntime()?.tokens).find(t=>t.playerId===playerId)||modifierTokens322(playerId)[0];
+    const timed=token?.timedModifiersV122||user.combatState093?.lua204?.modifiers||[];
+    const rows=list(user.modifiers).map((m,i)=>({key:'personal:'+i,kind:'personal',index:i,id:m.id,name:m.name||m.sourceName||m.target||m.id,details:`${m.target||''} ${m.op||'add'} ${m.value??''}`,duration:'Личный · без срока'}));
+    for(const m of timed){const d=m.duration204;rows.push({key:'timed:'+m.id,kind:'timed',id:m.id,name:m.name||m.id,details:[m.states322?.cannotHeal?'Лечение запрещено':'',...list(m.effects).map(e=>`${e.property||e.target}: ${e.value}`)].filter(Boolean).join(' · '),duration:!d?`${m.remainingTurns} ход.`:d.scope==='manual'?'Бессрочно · снять вручную':d.scope==='battle'?'До нового боя':d.scope==='scene'?'До новой сцены':`${d.remaining??d.count} ${d.scope==='turn'?'собств. ход.':'раунд.'} · ${d.phase}`,source:m.sourceId});}
+    const effects=token?.luaCombat312?.effects||user.combatState093?.lua204?.combat312?.effects||[];
+    for(const m of effects)rows.push({key:'restriction:'+m.id,kind:'restriction',id:m.id,name:m.name||m.kind,details:m.kind,duration:m.duration?.scope==='manual'?'Бессрочно':m.duration?.scope||'Без срока'});
+    if((token?.conditionsV138||user.combatState093?.conditions)?.cannotHeal)rows.push({key:'condition:cannotHeal',kind:'condition',id:'cannotHeal',name:'Лечение запрещено',duration:'Состояние · до нового боя'});
+    return rows;
+  }
+  async function removePlayerModifier322(playerId,key){
+    if(!Combat.isDm())throw Error('Снимать эффекты может только ДМ');
+    if(!local.loaded)await loadLocalStore();
+    const row=modifierRows322(playerId).find(r=>r.key===key);if(!row)throw Error('Эффект уже изменился; откройте список повторно');
+    return runOperation194('Снятие модификатора',async()=>{
+      const user=App.state.users[playerId],tokens=modifierTokens322(playerId);
+      const remove=token=>{
+        if(row.kind==='timed')token.timedModifiersV122=list(token.timedModifiersV122).filter(m=>m.id!==row.id);
+        if(row.kind==='restriction'&&token.luaCombat312)token.luaCombat312.effects=list(token.luaCombat312.effects).filter(m=>m.id!==row.id);
+        if(row.kind==='condition'&&token.conditionsV138)token.conditionsV138.cannotHeal=false;
+      };
+      if(row.kind==='personal')user.modifiers=list(user.modifiers).filter((m,i)=>i!==row.index);
+      if(user.combatState093){const state=user.combatState093,bridge={timedModifiersV122:state.lua204?.modifiers,luaCombat312:state.lua204?.combat312,conditionsV138:state.conditions};remove(bridge);if(state.lua204){state.lua204.modifiers=bridge.timedModifiersV122||[];state.lua204.combat312=bridge.luaCombat312;}state.conditions=bridge.conditionsV138||{};}
+      for(const token of tokens)remove(token);
+      for(const token of Object.values(local.store.session193?.participants||{}))if(token.playerId===playerId)remove(token);
+      App.state.users[playerId]=normalizePlayerProfileV2(user);
+      for(const id of Object.keys(COMBAT_SCENES))refreshRuntimeSources122(id);
+      const live=list(Combat.getRuntime()?.tokens).find(t=>t.playerId===playerId)||tokens[0];if(live)updatePlayerHp105(live);
+      if(!tokens.length&&Sync.config?.enabled){const pushed=await pushCombatProfile120(playerId,combatProfilePatch120(App.state.users[playerId]));if(pushed?.ok===false)throw Error(pushed.message||'Профиль не сохранён');}
+      await checkpointCombat120('Снятие модификатора ДМом',true);Combat.render();return true;
+    });
+  }
+  Combat.openModifierManager322=async function(playerId){
+    if(!this.isDm())return;if(!local.loaded)await loadLocalStore();
+    const rows=modifierRows322(playerId),user=App.state.users[playerId];if(!user)return;
+    const choice=await combatModal119({title:'Модификаторы персонажа',subtitle:user.displayName||playerId,body:rows.length?`<div class="scene-lua-reactions-v119">${rows.map(row=>`<label><input type="radio" name="modifier322" value="${html(row.key)}"/><span><b>${html(row.name)}</b><small>${html([row.details,row.duration,row.source?'Источник: '+row.source:''].filter(Boolean).join(' · '))}</small></span></label>`).join('')}</div>`:'<p>Личных и временных модификаторов нет.</p>',confirm:'СНЯТЬ ВЫБРАННЫЙ',decline:'ЗАКРЫТЬ',read:form=>form.elements.modifier322?.value||'',validate:value=>value?'':'Выберите эффект'});
+    if(!choice)return;await removePlayerModifier322(playerId,choice);
+    if(Wiki.currentView?.type==='player'&&Wiki.currentView.id===playerId)Wiki.showEntity('player',playerId);
+    return this.openModifierManager322(playerId);
+  };
+  const modifierButton322=playerId=>`<button class="secondary" type="button" data-player-modifiers322="${html(playerId)}">МОДИФИКАТОРЫ · СНЯТЬ ЭФФЕКТ</button>`;
+  const wikiBefore322=Wiki.showEntity.bind(Wiki);
+  Wiki.showEntity=function(type,id,...args){const result=wikiBefore322(type,id,...args);if(type==='player'&&Combat.isDm()&&App.state.users?.[id]){const host=document.getElementById('wiki-detail');if(host&&!host.querySelector('[data-player-modifiers322]'))host.insertAdjacentHTML('afterbegin',modifierButton322(id));}return result;};
   function battleAction226(action,label,enabled,reason=''){
     return `<button type="button" class="battle-command-v226 ${local.ui.action===action?'active':''}" data-scene-action-v104="${action}" ${enabled?'':'disabled'} aria-pressed="${local.ui.action===action}" title="${html(reason||label)}">${label}</button>`;
   }
@@ -2750,7 +2823,7 @@
   }
   function renderTactical226(scene,runtime){
     const current=Combat.getCurrentTurnToken?.(),selected=selectedToken104(),tokens=new Map(list(runtime.tokens).map(token=>[token.id,token]));
-    return `<div class="scene-tactical-v226"><header class="battle-top-v226"><div class="battle-title-v226"><small>БОЕВОЙ РЕЖИМ · РАУНД ${Math.max(1,num(runtime.round,1))}</small><b>${html(scene.name)}</b></div><div class="battle-top-actions-v226"><button type="button" data-battle-current226>ТЕКУЩИЙ ЮНИТ</button><button type="button" data-publish191>ПОКАЗАТЬ ИГРОКАМ</button><button type="button" data-battle-mode191>ПАУЗА БОЯ</button><button type="button" data-battle-tools226 aria-expanded="${Boolean(local.ui.battleTools226)}" aria-controls="battle-tools226">ИНСТРУМЕНТЫ ДМа</button></div></header><main class="battle-map-v226">${renderBoard104(scene,runtime,true)}<nav class="battle-order-v226 battle-order-overlay-v227" aria-label="Очередь ходов">${window.GRPGCombatPresentationV227.order(list(runtime.initiativeOrder).map(id=>tokens.get(id)).filter(Boolean),{currentId:current?.id,selectedId:selected?.id,interactive:true,showNpcHealth:true})}</nav><div class="battle-map-tools-v226">${actionButton('select','ВЫБОР')}${actionButton('pan','РУКА')}${actionButton('measure','ЛИНЕЙКА')}<button type="button" data-player-sides231>СТОРОНЫ ЭКРАНА</button><button type="button" data-player-camera247>Камера игроков · ${scene.playerCameraMode247==='full'?'Вся карта':'Вид ДМа'}</button><span>${html({height:'Обведите контур этажа',move:'Выберите гекс назначения',attack:'Выберите цель атаки',grenade:'Укажите точку броска гранаты'}[local.ui.action]||'Выберите участника')}</span></div><div class="battle-feedback-v226">${renderOperation194()}<span role="status" data-operation191>${html(operationReason191()||'')}</span></div></main>${renderBattleHud226(scene,runtime)}${local.ui.battleTools226?`<aside class="battle-tools-v226" id="battle-tools226" aria-label="Инструменты ДМа"><header><b>ИНСТРУМЕНТЫ ДМа</b><button type="button" data-battle-tools226 aria-label="Закрыть инструменты ДМа">ЗАКРЫТЬ</button></header><details open><summary>Сцена и участники</summary>${renderLifecycle193(scene,runtime)}</details><details><summary>Карты и объекты</summary>${renderLeft104()}</details><details open><summary>Инспектор</summary>${renderInspector104(scene,runtime)}</details><details><summary>Экран, звук и архив</summary>${renderTop104(scene,runtime)}</details><details><summary>Шаблоны и измерения</summary>${actionButton('circle','КРУГ')}${actionButton('cone','КОНУС')}${actionButton('wall','СТЕНА')}${actionButton('area','ОБЛАСТЬ')}${actionButton('height','ВЫСОТА')}${actionButton('clear','ОЧИСТИТЬ')}</details></aside>`:''}</div>`;
+    return `<div class="scene-tactical-v226"><header class="battle-top-v226"><div class="battle-title-v226"><small>БОЕВОЙ РЕЖИМ · РАУНД ${Math.max(1,num(runtime.round,1))}</small><b>${html(scene.name)}</b></div><div class="battle-top-actions-v226"><button type="button" data-battle-current226>ТЕКУЩИЙ ЮНИТ</button><button type="button" data-publish191>ПОКАЗАТЬ ИГРОКАМ</button><button type="button" data-battle-mode191>ПАУЗА БОЯ</button><button type="button" data-battle-tools226 aria-expanded="${Boolean(local.ui.battleTools226)}" aria-controls="battle-tools226">ИНСТРУМЕНТЫ ДМа</button></div></header><main class="battle-map-v226">${renderBoard104(scene,runtime,true)}<nav class="battle-order-v226 battle-order-overlay-v227" aria-label="Очередь ходов">${window.GRPGCombatPresentationV227.order(list(runtime.initiativeOrder).map(id=>tokens.get(id)).filter(Boolean),{currentId:current?.id,selectedId:selected?.id,interactive:true,showNpcHealth:true})}</nav><div class="battle-map-tools-v226">${actionButton('select','ВЫБОР')}${actionButton('pan','РУКА')}${actionButton('measure','ЛИНЕЙКА')}<button type="button" data-player-sides231>СТОРОНЫ ЭКРАНА</button>${playerNamesButton322(scene)}<button type="button" data-player-camera247>Камера игроков · ${scene.playerCameraMode247==='full'?'Вся карта':'Вид ДМа'}</button><span>${html({height:'Обведите контур этажа',move:'Выберите гекс назначения',attack:'Выберите цель атаки',grenade:'Укажите точку броска гранаты'}[local.ui.action]||'Выберите участника')}</span></div><div class="battle-feedback-v226">${renderOperation194()}<span role="status" data-operation191>${html(operationReason191()||'')}</span></div></main>${renderBattleHud226(scene,runtime)}${local.ui.battleTools226?`<aside class="battle-tools-v226" id="battle-tools226" aria-label="Инструменты ДМа"><header><b>ИНСТРУМЕНТЫ ДМа</b><button type="button" data-battle-tools226 aria-label="Закрыть инструменты ДМа">ЗАКРЫТЬ</button></header><details open><summary>Сцена и участники</summary>${renderLifecycle193(scene,runtime)}</details><details><summary>Карты и объекты</summary>${renderLeft104()}</details><details open><summary>Инспектор</summary>${renderInspector104(scene,runtime)}</details><details><summary>Экран, звук и архив</summary>${renderTop104(scene,runtime)}</details><details><summary>Шаблоны и измерения</summary>${actionButton('circle','КРУГ')}${actionButton('cone','КОНУС')}${actionButton('wall','СТЕНА')}${actionButton('area','ОБЛАСТЬ')}${actionButton('height','ВЫСОТА')}${actionButton('clear','ОЧИСТИТЬ')}</details></aside>`:''}</div>`;
   }
 
   const panelScrollV137=new Map();
@@ -3102,6 +3175,7 @@
   function combatProfilePatch120(user={}){
     return{
       stats:clone(user.stats||{}),
+      modifiers:clone(list(user.modifiers)),
       inventory:clone(list(user.inventory)),
       equipmentSlots:clone(user.equipmentSlots||{}),
       implantSlots:clone(list(user.implantSlots)),
@@ -3845,7 +3919,7 @@
       else if(kind==='add_defense_bonus')state.defenseBonus=num(state.defenseBonus)+num(command.amount);
       else if(kind==='set_armor_penetration'||kind==='ignore_absorption'){const source=absorptionSourceV138(command.absorptionSource),rules=state.absorptionRulesV138||={},prior=rules[source]||{};rules[source]={...prior,penetration:kind==='set_armor_penetration'?Math.max(0,num(command.amount)):Math.max(0,num(prior.penetration)),flat:kind==='ignore_absorption'?Math.max(0,num(command.amount)):Math.max(0,num(prior.flat)),percent:kind==='ignore_absorption'?clamp104(command.percent,0,100):clamp104(prior.percent,0,100)};state.absorptionRulesV138=rules;}
       else if(kind==='apply_modifier'){
-        const target=tokenById119(command.targetId);if(!target)continue;const id=String(command.modifierId||makeId('lua_modifier')),row={id,name:String(command.name||id),sourceId:String(command.sourceId||context.caster?.id||''),stacks204:Math.max(1,num(command.stacks204,1)),data204:Lua204.data(command.data204||{}),duration204:command.duration204?Lua204.duration(command.duration204,epochContext204(target)):null,remainingTurns:Math.max(1,Math.min(100,Math.trunc(num(command.duration,1)))),effects:list(command.effects).map(effect=>({property:String(effect?.property||effect?.target||''),operation:String(effect?.operation||effect?.op||'add'),value:num(effect?.value),statRef:String(effect?.statRef||'')})).filter(effect=>effect.property),onTurnStartDamage:Math.max(0,num(command.onTurnStartDamage)),onTurnStartHeal:Math.max(0,num(command.onTurnStartHeal))};target.timedModifiersV122=list(target.timedModifiersV122).filter(existing=>String(existing.id)!==id);target.timedModifiersV122.push(row);statsChanged=true;refreshRuntimeSources122(scene?.id);await emit204('OnModifierChanged',target,{...context,target,unit:target,reason204:'applied:'+id});appendCombatLog105(runtime,`${context.sourceName||'Lua'}: на ${target.name} наложен эффект «${row.name}» на ${row.remainingTurns} ход.`);
+        const target=tokenById119(command.targetId);if(!target)continue;const id=String(command.modifierId||makeId('lua_modifier')),row={id,name:String(command.name||id),sourceId:String(command.sourceId||context.caster?.id||''),stacks204:Math.max(1,num(command.stacks204,1)),data204:Lua204.data(command.data204||{}),duration204:command.duration204?Lua204.duration(command.duration204,epochContext204(target)):null,remainingTurns:Math.max(1,Math.min(100,Math.trunc(num(command.duration,1)))),states322:{cannotHeal:command.states322?.cannotHeal===true},effects:list(command.effects).map(effect=>({property:String(effect?.property||effect?.target||''),operation:String(effect?.operation||effect?.op||'add'),value:num(effect?.value),statRef:String(effect?.statRef||'')})).filter(effect=>effect.property),onTurnStartDamage:Math.max(0,num(command.onTurnStartDamage)),onTurnStartHeal:Math.max(0,num(command.onTurnStartHeal))};target.timedModifiersV122=list(target.timedModifiersV122).filter(existing=>String(existing.id)!==id);target.timedModifiersV122.push(row);statsChanged=true;refreshRuntimeSources122(scene?.id);await emit204('OnModifierChanged',target,{...context,target,unit:target,reason204:'applied:'+id});appendCombatLog105(runtime,`${context.sourceName||'Lua'}: на ${target.name} наложен эффект «${row.name}» на ${row.remainingTurns} ход.`);
       }else if(kind==='remove_modifier'){
         const target=tokenById119(command.targetId);if(target){target.timedModifiersV122=list(target.timedModifiersV122).filter(row=>String(row.id)!==String(command.modifierId||''));statsChanged=true;refreshRuntimeSources122(scene?.id);await emit204('OnModifierChanged',target,{...context,target,unit:target,reason204:'removed:'+String(command.modifierId)});}
       }else if(kind==='damage'||kind==='heal'){
@@ -3866,10 +3940,10 @@
         const result=kind==='damage'?await applyHit199(target,amount,context.sourceName||'Lua',damageSource204,{damageType,rawDamage:command.amount,absorbed,blastReduction093:state.blastReduction312}):rules?.applyHeal?.(target,amount);
         if(critical321){target.conditionsV138=critical321.conditions;target.critical229=critical321.critical;}
         updatePlayerHp105(target);
-        if(kind==='heal')await emit204('OnHealApplied',target,{...context,target,targets:[target],damage:Math.max(0,num(result?.after)-num(result?.before))});
+        if(kind==='heal'&&num(result?.applied)>0)await emit204('OnHealApplied',target,{...context,target,targets:[target],damage:Math.max(0,num(result?.after)-num(result?.before))});
         appendCombatLog105(runtime,`${context.sourceName||'Lua'}: ${kind==='damage'?'урон':'лечение'} ${target.name} ${num(result?.before)} → ${num(result?.after)}${absorbed?` (поглощено ${absorbed})`:''}.`);
       }else if(['heal_injury','heal_injury_points','add_injury_points','set_injury_points'].includes(kind)){
-        const target=tokenById119(command.targetId);if(!target)throw Error('HealInjury: цель не найдена');const change=kind==='heal_injury'?Trauma195.treat(target,command.amount):kind==='heal_injury_points'?Trauma195.healPoints(target,command.amount):kind==='add_injury_points'?Trauma195.add(target,command.amount):Trauma195.setPoints(target,command.amount);syncTraumaProfile195(target);appendCombatLog105(runtime,`${context.sourceName||'Lua'}: травма ${target.name}, пункты ${change.beforePoints} → ${change.afterPoints}/10, степень ${change.before} → ${change.after}.`);
+        const target=tokenById119(command.targetId);if(!target)throw Error('HealInjury: цель не найдена');if(window.GRPGCombatStateV291.cannotHeal(target)&&(kind.startsWith('heal_')||kind==='add_injury_points'&&command.amount<0||kind==='set_injury_points'&&command.amount<Trauma195.ensure(target).injuryPoints)){appendCombatLog105(runtime,`${target.name}: лечение травм запрещено действующим эффектом.`);continue;}const change=kind==='heal_injury'?Trauma195.treat(target,command.amount):kind==='heal_injury_points'?Trauma195.healPoints(target,command.amount):kind==='add_injury_points'?Trauma195.add(target,command.amount):Trauma195.setPoints(target,command.amount);syncTraumaProfile195(target);appendCombatLog105(runtime,`${context.sourceName||'Lua'}: травма ${target.name}, пункты ${change.beforePoints} → ${change.afterPoints}/10, степень ${change.before} → ${change.after}.`);
       }else if(kind==='move_to'){
         const unit=tokenById119(command.unitId);if(!unit)throw Error('SetAbsOrigin: юнит не найден');const point={x:num(command.x),y:num(command.y)},before=centerOf(unit);if(point.x<0||point.y<0||point.x>scene.width||point.y>scene.height||command.checkCollision204!==false&&movementBlockedAt(scene,point.x,point.y,unit.id,hexMetrics107().tokenSize*.18))throw Error('SetAbsOrigin: точка заблокирована');const size=window.GRPGUnitSizeV184.info(unit.unitSize);if(!window.GRPGUnitSizeV184.inBounds(unit.unitSize,scene,point))throw Error('SetAbsOrigin: размер юнита выходит за карту');unit.x=point.x-(unit.footprintV184?size.ox:num(unit.w)/2);unit.y=point.y-(unit.footprintV184?size.oy:num(unit.h)/2);await positionEvents204(unit,before,command.movementKind204||'placement',state);
       }else if(kind==='move_between'){
@@ -3918,7 +3992,7 @@
   }
   async function processTimedModifiers122(token,phase,state={effects:[]}){
     const rules=window.GRPGCombatRulesV119,runtime=Combat.getRuntime();token.timedModifiersV122=list(token.timedModifiersV122);
-    if(phase==='start')for(const modifier of token.timedModifiersV122){if(num(modifier.onTurnStartDamage)>0){const hp=await applyHit199(token,modifier.onTurnStartDamage,modifier.name,tokenById119(modifier.sourceId),{damageType:modifier.damageType||'kinetic'});updatePlayerHp105(token);appendCombatLog105(runtime,`${modifier.name}: периодический урон ${token.name} ${hp.before} → ${hp.after}.`);}if(num(modifier.onTurnStartHeal)>0){const hp=rules?.applyHeal?.(token,modifier.onTurnStartHeal);updatePlayerHp105(token);await emit204('OnHealApplied',token,{target:token,damage:Math.max(0,num(hp?.after)-num(hp?.before))});appendCombatLog105(runtime,`${modifier.name}: периодическое лечение ${token.name} ${hp.before} → ${hp.after}.`);}}
+    if(phase==='start')for(const modifier of token.timedModifiersV122){if(num(modifier.onTurnStartDamage)>0){const hp=await applyHit199(token,modifier.onTurnStartDamage,modifier.name,tokenById119(modifier.sourceId),{damageType:modifier.damageType||'kinetic'});updatePlayerHp105(token);appendCombatLog105(runtime,`${modifier.name}: периодический урон ${token.name} ${hp.before} → ${hp.after}.`);}if(num(modifier.onTurnStartHeal)>0){const hp=rules?.applyHeal?.(token,modifier.onTurnStartHeal);updatePlayerHp105(token);if(num(hp?.applied)>0)await emit204('OnHealApplied',token,{target:token,damage:Math.max(0,num(hp?.after)-num(hp?.before))});appendCombatLog105(runtime,`${modifier.name}: периодическое лечение ${token.name} ${hp.before} → ${hp.after}.`);}}
     if(phase==='end'){
       if(token.aberrationControl287){
         if(num(token.ownTurnV199)>=num(token.aberrationControl287.rootUntil,Infinity))delete token.aberrationControl287.rootUntil;
@@ -5520,6 +5594,10 @@
     if(t.id==='scene-initiative-toggle-v112'){local.ui.initiativeOpen=!local.ui.initiativeOpen;Combat.render();return;}
     if(t.hasAttribute?.('data-critical-advance229')){void runOperation194('Интервал критического состояния',advanceCritical229);return;}
     if(t.id==='scene-next-turn-v104'){void Combat.nextTurn?.();return;}
+    if(t.hasAttribute('data-player-modifiers322')){void Combat.openModifierManager322(t.dataset.playerModifiers322).catch(error=>Toast.show(String(error.message||error),'err'));return;}
+    if(t.hasAttribute('data-player-names322')){
+      const scene=Combat.getScene();if(scene){scene.showTokenNames322=scene.showTokenNames322===false;queueStoreSave();Combat.render();broadcastScene104();}return;
+    }
     if(t.hasAttribute('data-player-camera247')){
       const scene=Combat.getScene();
       if(scene){scene.playerCameraMode247=scene.playerCameraMode247==='full'?'mirror':'full';queueStoreSave();Combat.render();}
