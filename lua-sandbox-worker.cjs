@@ -143,7 +143,10 @@ end
 function Unit:GetDamageAbsorption(source) return self:GetAbsorption(source) end
 function Unit:GetArmorAbsorption() return self:GetAbsorption('armor') end
 function Unit:GetShieldAbsorption() return self:GetAbsorption('shield') end
-function Unit:GetAbsOrigin() return Vector(self.__data.x, self.__data.y) end
+function Unit:GetAbsOrigin()
+ if self.__data.pendingPosition323 then error('Позиция меняется по маршруту: читайте подтверждённую позицию в OnPositionChanged/OnMoveEnd') end
+ return Vector(self.__data.x, self.__data.y)
+end
 function Unit:SetAbsOrigin(position)
   if type(position) ~= 'table' then error('SetAbsOrigin ожидает Vector(x, y)') end
   return __push({ kind = 'move_to', unitId = self:GetId(), x = __num(position.x), y = __num(position.y) })
@@ -412,6 +415,10 @@ end
 function MoveRoute(unit,point,spec)
   spec=type(spec)=='table' and spec or {};if type(point)~='table' then error('MoveRoute ожидает Vector') end
   return __push({kind='route312',unitId=__id(unit),x=__num(point.x),y=__num(point.y),budget=spec.budget~=nil and math.max(0,__num(spec.budget)) or nil,additional=spec.additional==true})
+end
+function DisplaceUnit(unit,point,spec)
+ spec=type(spec)=='table' and spec or {};if not __unit(unit) or type(point)~='table' then error('DisplaceUnit ожидает участника и Vector') end
+ return __push({kind='displace323',unitId=__id(unit),x=__num(point.x),y=__num(point.y),checkCollision204=spec.checkCollision~=false})
 end
 function StopMovement(reason) return __push({kind='stop_route312',reason=tostring(reason or '')}) end
 function Grapple(holder,target) return __push({kind='grapple312',unitId=__id(holder),targetId=__id(target)}) end
@@ -859,6 +866,7 @@ params.condition=tostring(rawParams.condition225 or '')
 params.enabled=rawParams.enabled225
 params.action=tostring(rawParams.action204 or '')
 params.movementKind=tostring(rawParams.movementKind204 or '')
+params.movementSource=__unit(rawParams.movementSourceId323)
 params.oldPosition=rawParams.oldPosition204
 params.newPosition=rawParams.newPosition204
 params.hpLost=__num(rawParams.hpLost204)
@@ -912,7 +920,8 @@ __push=function(row)
     elseif row.kind=='set_movement_mode' then d.movementMode=row.mode
     elseif row.kind=='spend_charges' or row.kind=='damage_item' or row.kind=='break_item' then local item=u:GetEquippedItemData(row.slot);if item then if row.kind=='spend_charges' then item.charges=math.max(0,__num(item.charges)-row.amount) elseif row.kind=='damage_item' then item.durability=math.max(0,__num(item.durability)-row.amount);item.broken=__num(item.durabilityMax)>0 and item.durability<=0 else item.durability=0;item.broken=true end end
     elseif row.kind=='set_condition' then d.conditions=d.conditions or {};d.conditions[row.name]=row.enabled
-    elseif row.kind=='move_to' then d.x=row.x;d.y=row.y;for _,other in ipairs(__unitOrder) do other.__data.distances={} end
+    elseif row.kind=='move_to' and row.movementKind204~='forced' then d.x=row.x;d.y=row.y;for _,other in ipairs(__unitOrder) do other.__data.distances={} end
+    elseif row.kind=='move_to' or row.kind=='displace323' or row.kind=='route312' then d.pendingPosition323=true
     elseif row.kind=='damage' or row.kind=='heal' then d.pendingHealth204=true
     elseif row.kind=='define_resource204' then d.resources204=d.resources204 or {};local initial=math.min(row.max,row.initial or row.max);local old=d.resources204[row.key];d.resources204[row.key]={max=row.max,value=old and math.min(old.value,row.max) or initial,reset=row.reset};if row.key=='reaction' then d.reactionAvailable=d.reactionEligible204~=false and d.resources204[row.key].value>0 end
     elseif row.kind=='spend_resource204' then local r=__resource204(u,row.key);if not r or __num(r.value)<row.amount then error('Недостаточно ресурса: '..row.key) end;r.value=r.value-row.amount
@@ -1082,6 +1091,7 @@ async function run(payload = {}) {
       local returnValue = nil
       local metadata = {}
       __resetCommands()
+      local resolved, executionError = pcall(function()
       if __mode == 'metadata' then
         local getters = { 'GetCostMode', 'GetEventScope', 'GetBehavior', 'GetCastRange', 'GetAOERadius', 'GetThinkerDuration', 'GetThinkerInterval' }
         for _, getterName in ipairs(getters) do
@@ -1093,7 +1103,22 @@ async function run(payload = {}) {
         if type(_G[canName]) == 'function' then __readOnly204 = true; eligible = _G[canName](__SCRIPT_SOURCE, __SCRIPT_PARAMS) ~= false; __readOnly204 = false end
       end
       if __mode == 'execute' and hasHook and eligible then returnValue = _G[__hookName](__SCRIPT_SOURCE, __SCRIPT_PARAMS) end
-      __RESULT = { ok = true, hasHook = hasHook, eligible = eligible, hooks = hookNames, commands = __getCommands(), returnValue = returnValue, metadata = metadata }
+      end)
+      local commands = __getCommands()
+      if not resolved then
+        -- The first pass may not yet have a target/point or geometric answer.
+        -- Return only unresolved requests. Never commit provisional costs/effects.
+        local pending = {}
+        if __mode == 'execute' or __mode == 'check' then
+          for _, row in ipairs(commands) do
+            if row.kind == 'query_geometry204' or row.kind == 'request_targets' or row.kind == 'request_number'
+              or string.match(row.kind or '', '^request_.*204$') then pending[#pending + 1] = row end
+          end
+        end
+        if #pending == 0 then error(executionError) end
+        commands = pending; eligible = true
+      end
+      __RESULT = { ok = true, hasHook = hasHook, eligible = eligible, hooks = hookNames, commands = commands, returnValue = returnValue, metadata = metadata, pending323 = not resolved }
     `);
     const result = lua.global.get('__RESULT') || { ok: true };
     result.hooks = Array.isArray(result.hooks) ? result.hooks : [];

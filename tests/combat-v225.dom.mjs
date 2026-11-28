@@ -103,7 +103,8 @@ try{
  const source={id:'test',name:'test',kind:'skill',ownerToken:token('a'),raw:{},mode:'active',script:"function GetCostMode() return 'scripted' end function OnAbilityExecuted(self,p) local u=self:GetCaster();assert(DroneActions(u)==2);assert(u:GetMaxDroneActions()==2);assert(IsDroneShareVision(GetUnit('d')));SetProne(u,true);SetProne(u,true);SetProne(u,false);u:SetAbsOrigin(Vector(5,3),{kind='forced'}) end"};
  await api.runInteractiveLuaHookV138(source,'OnAbilityExecuted');
  const counters=token('a').luaState204['skill:events'];
- assert.equal(counters.down,1);assert.equal(counters.up,1);assert.equal(counters.shift,1);
+ // Forced movement now emits one event per committed hex, including intermediate traps.
+ assert.equal(counters.down,1);assert.equal(counters.up,1);assert.equal(counters.shift,2);
  const attack=api.requestAttackRolls119({attacker:token('a'),target:token('b'),weapon:{id:'unarmed',name:'Тест',damage:'1'},attackBonus:0,defenseBonus:0,damageBonus:0});
  await wait(()=>w.document.querySelector('[name=attackRoll]'));
  w.document.querySelector('[name=attackRoll]').value='12';
