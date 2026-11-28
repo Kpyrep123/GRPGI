@@ -332,9 +332,9 @@ function InflictDamage(caster, target, damage, spec)
   row.kind = 'damage'; row.casterId = __id(caster); row.targetId = __id(target); row.amount = __num(damage)
   return __push(row)
 end
-function Heal(caster, target, amount)
+function Heal(caster, target, amount, spec)
   if __unit(target) == nil then error('Heal: цель не найдена') end
-  return __push({ kind = 'heal', casterId = __id(caster), targetId = __id(target), amount = __num(amount) })
+  return __push({ kind = 'heal', casterId = __id(caster), targetId = __id(target), amount = __num(amount), preserveCritical321 = type(spec)=='table' and spec.preserveCritical==true })
 end
 function HealInjury(target, amount)
   if __unit(target) == nil then error('HealInjury: цель не найдена') end
@@ -466,6 +466,7 @@ end
 function DeclareFunctions(...) return {...} end
 function ApplyModifier(caster, target, spec)
   spec = type(spec) == 'table' and spec or {}
+  if type(spec.duration)=='table' and type(spec.duration.unitId)=='table' then spec.duration.unitId=__id(spec.duration.unitId) end
   target = __unit(target)
   if target == nil then error('ApplyModifier: цель не найдена') end
   local effects = {}
@@ -588,6 +589,11 @@ function CreateThinker(caster, spec)
     shape = tostring(spec.shape or 'circle'), width=__num(spec.width,1), height=__num(spec.height,spec.width or 1), length=__num(spec.length,spec.radius or 1), rotation=__num(spec.rotation), angle=__num(spec.angle,60),
     duration204=type(spec.duration)=='table' and spec.duration or nil, data204=spec.data or {}, events204=spec.events or {}, visualOnly204=spec.visualOnly==true
   })
+end
+function CreateCoverSegments(caster,spec)
+ spec=type(spec)=='table' and spec or {}
+ if not __unit(caster) then error('CreateCoverSegments: создатель не найден') end
+ return __push({kind='create_cover321',casterId=__id(caster),position=spec.position or caster:GetAbsOrigin(),radius=math.max(0,__num(spec.radius,2)),count=math.max(0,math.min(12,math.floor(__num(spec.count,2)))),name=tostring(spec.name or 'Укрытие'),armorBonus=math.max(0,__num(spec.armorBonus,2)),hardness=math.max(0,__num(spec.hardness,2)),hp=math.max(1,__num(spec.hp,3)),durationRounds=math.max(1,math.floor(__num(spec.durationRounds,2))),color=tostring(spec.color or '#d6ac68')})
 end
 function DestroyThinker(thinkerId)
   return __push({ kind = 'destroy_thinker', thinkerId = tostring(thinkerId or ''), casterId = __id(__source:GetCaster()) })
