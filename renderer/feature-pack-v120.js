@@ -172,6 +172,9 @@
       // Several historical item panels contain an input called "damage". FormData.get
       // returned the first hidden panel, so grenade damage appeared not to save.
       if(activeDamage)fd.set('damage',activeDamage.value);
+      // Requirements occur in every item panel. Hidden panels are still successful
+      // form controls, so FormData.get would read the weapon panel for armor, etc.
+      activeBlock?.querySelectorAll('[name^="req_"]').forEach(input=>fd.set(input.name,input.value));
       // Hidden weapon/ammunition panels both contain ammoFamily. Read the
       // selected category explicitly instead of the first FormData entry.
       const ammoBlock=form?.querySelector?.(`[data-v118-for-item="${itemType}"]`);
