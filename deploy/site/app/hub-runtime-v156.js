@@ -46,18 +46,28 @@
       menu.style.left=left+'px';menu.style.top=top+'px';
     }
     function fitWorkspace(onFirstFit){
-      workspaceCleanup?.();const root=B.root(),shell=root.querySelector('.hub-shell-v153');let first=true;
+      workspaceCleanup?.();const root=B.root(),shell=root.querySelector('.hub-shell-v153'),module=root.closest('.fs-module'),web=!module&&root.id==='screen-hub-v153',before=root.getAttribute('style');let first=true;
+      if(web)root.classList.add('hub-workspace-v320');
       const fit=()=>{
         if(!shell.isConnected)return;
-        const viewport=window.visualViewport,viewportBottom=viewport?viewport.offsetTop+viewport.height:window.innerHeight;
-        const module=root.closest('.fs-module');let bottom=module?Math.min(viewportBottom,module.getBoundingClientRect().bottom-16):viewportBottom-12;
-        if(!module){const dock=document.querySelector('.bottom-nav');if(dock&&dock.getBoundingClientRect().height&&getComputedStyle(dock).position==='fixed')bottom=Math.min(bottom,dock.getBoundingClientRect().top-12);}
-        shell.style.setProperty('--hub-workspace-height',Math.max(240,bottom-shell.getBoundingClientRect().top)+'px');if(first){first=false;onFirstFit?.();}positionInteraction();
+        const viewport=window.visualViewport,vtop=viewport?.offsetTop||0,vleft=viewport?.offsetLeft||0,vbottom=vtop+(viewport?.height||window.innerHeight),vright=vleft+(viewport?.width||window.innerWidth),gap=8;
+        let bottom=module?Math.min(vbottom,module.getBoundingClientRect().bottom-16):vbottom-gap;
+        if(web){
+          let left=vleft+gap,right=vright-gap,top=vtop+gap;
+          const header=document.querySelector('.topbar.title-bar,.topbar'),dock=document.querySelector('.bottom-nav'),hr=header?.getBoundingClientRect(),dr=dock?.getBoundingClientRect();
+          if(hr?.width>0&&hr.height>0){top=Math.max(top,hr.bottom+gap);left=Math.max(left,hr.left);right=Math.min(right,hr.right);}
+          if(dr?.width>0&&dr.height>0&&getComputedStyle(dock).position==='fixed'){
+            if(dr.height>dr.width){if(dr.left+dr.width/2<(vleft+vright)/2)left=Math.max(left,dr.right+gap);else right=Math.min(right,dr.left-gap);}
+            else if(dr.top>vtop+(vbottom-vtop)/2)bottom=Math.min(bottom,dr.top-gap);else top=Math.max(top,dr.bottom+gap);
+          }
+          Object.assign(root.style,{position:'fixed',left:left+'px',top:top+'px',width:Math.max(1,right-left)+'px',height:Math.max(1,bottom-top)+'px',maxWidth:'none',minHeight:'0',padding:'0',overflow:'hidden',zIndex:'5'});
+        }
+        shell.style.setProperty('--hub-workspace-height',Math.max(1,bottom-shell.getBoundingClientRect().top)+'px');if(first){first=false;onFirstFit?.();}positionInteraction();
       };
       let frame=requestAnimationFrame(fit);const resize=()=>{cancelAnimationFrame(frame);frame=requestAnimationFrame(fit);};
-      window.addEventListener('resize',resize);window.visualViewport?.addEventListener('resize',resize);
-      const observer=new ResizeObserver(resize);observer.observe(root);
-      workspaceCleanup=()=>{cancelAnimationFrame(frame);observer.disconnect();window.removeEventListener('resize',resize);window.visualViewport?.removeEventListener('resize',resize);};
+      window.addEventListener('resize',resize);window.visualViewport?.addEventListener('resize',resize);window.visualViewport?.addEventListener('scroll',resize);
+      const observer=new ResizeObserver(resize);observer.observe(root);for(const node of document.querySelectorAll('.topbar.title-bar,.bottom-nav'))observer.observe(node);
+      workspaceCleanup=()=>{cancelAnimationFrame(frame);observer.disconnect();window.removeEventListener('resize',resize);window.visualViewport?.removeEventListener('resize',resize);window.visualViewport?.removeEventListener('scroll',resize);if(web){root.classList.remove('hub-workspace-v320');if(before===null)root.removeAttribute('style');else root.setAttribute('style',before);}};
     }
     function camera(map){
       const wrap=map.closest('.hub-map-wrap-v153'),stage=map.parentElement,key=C.key(ctx.playerId,ctx.planet.id,ctx.map.id),record=cameras.get(key),v=record||{scale:1,left:0,top:0};cameras.set(key,v);
@@ -93,8 +103,7 @@
       leave();
       const root=B.root();if(!root)return; if(!refresh()){root.innerHTML='<div class="hub-empty-v153">Персонаж сейчас не находится в хабе.</div>';return;}
       B.activate?.();const p=B.currentPlayer();
-      root.innerHTML=`<div class="hub-shell-v153"><div class="hub-camera-v164"><div class="hub-map-wrap-v153 hub-camera-wrap-v164"><div class="hub-map-stage-v164">${mapHtml(p)}</div></div><div class="hub-camera-controls-v164" data-camera-controls><button class="secondary" data-camera-out aria-label="Отдалить камеру">−</button><span data-camera-scale>100%</span><button class="secondary" data-camera-in aria-label="Приблизить камеру">+</button><button class="secondary" data-camera-center>К ПЕРСОНАЖУ</button></div></div><aside class="hub-panel-v153"><div class="hub-card-v153"><h3>${esc(ctx.planet.name)}</h3><div>${esc(ctx.map.name)}</div></div><div class="hub-card-v153" data-info>Колесо — масштаб; перетаскивание левой или средней кнопкой — камера; короткий щелчок — движение. Взаимодействие — на близкой дистанции. Персонаж огибает препятствия; туман раскрывается во время движения.</div><div class="hub-card-v153"><button type="button" class="secondary" data-market-terminal>ТОРГОВЫЙ ТЕРМИНАЛ</button></div></aside></div>`;
-      root.querySelector('[data-market-terminal]').onclick=()=>B.openMarket?.();
+      root.innerHTML=`<div class="hub-shell-v153"><div class="hub-camera-v164"><div class="hub-map-wrap-v153 hub-camera-wrap-v164"><div class="hub-map-stage-v164">${mapHtml(p)}</div></div><div class="hub-camera-controls-v164" data-camera-controls><button class="secondary" data-camera-out aria-label="Отдалить камеру">−</button><span data-camera-scale>100%</span><button class="secondary" data-camera-in aria-label="Приблизить камеру">+</button><button class="secondary" data-camera-center>К ПЕРСОНАЖУ</button></div></div></div>`;
       root.onkeydown=e=>{if(e.key==='Escape')closeInteraction();};
       root.onclick=e=>{if(!e.target.closest('[data-object],[data-interaction-popover],[data-camera-controls]'))closeInteraction();};
       root.querySelectorAll('[data-object]').forEach(el=>el.onclick=e=>{e.stopPropagation();select(el.dataset.object);});
@@ -207,7 +216,7 @@
       walking = true;
       drawRoute(mapNode, route);
       mapNode.classList.add('hub-walking-v157');
-      root.querySelector('[data-info]').textContent = 'Движение…';
+
       try {
         const count = await animateRoute(token, state, route, active, (x, y, now) => {
           livePoint = {x, y};
@@ -230,7 +239,7 @@
           }
         });
         if (count && sameLocation()) {
-          if (active()) root.querySelector('[data-info]').textContent = 'Сохранение позиции…';
+
           await transact((p, live, hub) => {
             if (live.mapId !== map.id || Math.hypot(live.x - state.x, live.y - state.y) > 1) {
               throw new Error('Положение персонажа изменилось. Выберите путь заново.');
@@ -256,7 +265,7 @@
             const markup = objectsHtml(B.currentPlayer(), current);
             if (markup !== visibleObjects) updateObjects(mapNode, markup);
             mapNode.classList.remove('hub-walking-v157');
-            root.querySelector('[data-info]').textContent = 'Выберите объект или точку назначения.';
+
           }
         }
       }
@@ -264,10 +273,9 @@
 
     function objectNow(id,p,s,h){const o=h.maps.find(m=>m.id===s.mapId)?.objects.find(o=>o.id===id);if(!o||!C.visible(o,p,s))throw new Error('Объект недоступен');S.assertObject(h,o,p,s);return o;}
     function select(id){
-      if(walking)return;refresh();const o=ctx?.map.objects.find(o=>o.id===id),info=B.root()?.querySelector('[data-info]');if(!o||!info||!S.inSight(ctx.map,ctx.state,B.currentPlayer(),o))return;
+      if(walking)return;refresh();const o=ctx?.map.objects.find(o=>o.id===id);if(!o||!S.inSight(ctx.map,ctx.state,B.currentPlayer(),o))return;
       const p=B.currentPlayer(),why=S.interactionReason(ctx.map,ctx.state,p,o)||C.access(o,p,ctx.state),dialogs=C.dialogsFor(ctx.hub,o,p,ctx.state);
       closeInteraction();interactionId=id;
-      info.innerHTML=`<b>${esc(o.name||'Объект')}</b><p>${esc(o.description||'')}</p>${why?`<p>${esc(why)}</p>`:''}`;
       const menu=document.createElement('div');menu.className='hub-interaction-v167';menu.dataset.interactionPopover='';
       const actions=`${o.type==='storage' && B.hubRequest && window.GRPGHubMultiplayerV221 ? '<button class="primary" data-storage>ОТКРЫТЬ ЯЩИК</button>' : ''}${['door','terminal','transition','item'].includes(o.type)||o.setFlag||o.clearFlag?'<button class="primary" data-use>ИСПОЛЬЗОВАТЬ</button>':''}${dialogs.map(d=>`<button class="secondary" data-dialog="${esc(d.id)}">${esc(d.name||'Диалог')}</button>`).join('')}${C.trader(o)?'<button class="secondary" data-trade>ТОРГОВАТЬ</button>':''}`;
       menu.innerHTML=`<button class="primary" data-interact-toggle aria-expanded="false" aria-controls="hub-interaction-options-v167">ВЗАИМОДЕЙСТВОВАТЬ</button><div id="hub-interaction-options-v167" data-interaction-options hidden><b>${esc(o.name||'Объект')}</b>${why?`<p>${esc(why)}</p>`:''}<div class="hub-actions-v153">${actions||'<p>Нет доступных действий.</p>'}</div><div data-status role="status"></div></div>`;

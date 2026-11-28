@@ -60,8 +60,9 @@ function advance(milliseconds) {
 }
 
 try {
-  runtime.show();
-  root.querySelector('[data-market-terminal]').click();assert.equal(terminalOpens319,1);assert.equal(root.querySelector('[data-stocks]'),null);
+  map.objects.push({id:'console320',type:'terminal',name:'Console',x:140,y:300,width:32,height:32});
+  runtime.show();runtime.select('console320');assert(root.querySelector('[data-interact-toggle]'),'object selection works without the hint panel');root.querySelector('[data-interact-toggle]').click();assert.equal(root.querySelector('[data-interaction-options]').hidden,false);map.objects=[];runtime.show();
+  assert.equal(root.querySelector('.hub-panel-v153,[data-info],[data-market-terminal]'),null);
   const mapNode = root.querySelector('[data-runtime-map]');
   const token = root.querySelector('.hub-player-v153');
   const first = runtime.walk(460, 300);
