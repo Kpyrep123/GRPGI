@@ -44,7 +44,11 @@
   const cache = new WeakMap();
   function rows(token){return cache.get(token)||[];}
   function get(token,slot){return rows(token).find(row=>row.slot===String(slot));}
-  function set(token,value){if(value?.length)cache.set(token,value);else cache.delete(token);}
+  function set(token,value){
+    // Wasmoon serializes an empty Lua table as {}, including empty effect lists.
+    const rows=list(value).map(row=>({...row,aberrations:list(row.aberrations),appliedAberrations:list(row.appliedAberrations),attachments:list(row.attachments),enhancements:list(row.enhancements),statOrder:list(row.statOrder)}));
+    if(rows.length)cache.set(token,rows);else cache.delete(token);
+  }
   function view(copy,row){
     if(!copy||!row)return copy;
     const result=clone(copy);

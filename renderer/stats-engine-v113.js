@@ -336,7 +336,7 @@
     const mods=[...stats.modifiers,...arr(copy?.attachments).flatMap(row=>arr(row.modifiers)
       .map(mod=>normalizeModifier(mod,{id:row.itemId,name:equipment(row.itemId)?.name||row.itemId,kind:'equipment'}))
       .filter(mod=>mod.enabled!==false))];
-    const aberrations=calculated?.appliedAberrations||window.GRPGAberrationWeapons?.effects(copy?.aberration252?.effects)||[];
+    const aberrations=arr(calculated ? calculated.appliedAberrations : window.GRPGAberrationWeapons?.effects(arr(copy?.aberration252?.effects)));
     const damageType=options.damageType||window.GRPGDamageTypesV202.effective(weapon);
     const context={weaponId:weapon.id,weaponCategory:window.GRPGWeaponHandlingV203.category(weapon),damageType};
     let stat = window.GRPGWeaponHandlingV203.stat(weapon);
