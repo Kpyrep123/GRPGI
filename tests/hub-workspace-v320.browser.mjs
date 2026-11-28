@@ -1,0 +1,21 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';import path from 'node:path';import{createRequire}from'node:module';const{chromium}=createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE_PATH||'playwright');
+const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||chromium.executablePath(),args:['--no-sandbox','--disable-dev-shm-usage']});
+const context=await browser.newContext({viewport:{width:1920,height:900},bypassCSP:true}),page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
+try{
+ await page.route('https://hub.test/**',async route=>{const url=new URL(route.request().url()),file=path.join('deploy/site/app',url.pathname==='/'?'index.html':url.pathname.slice(1));try{let body=await fs.readFile(file);if(url.pathname==='/')body=Buffer.from(body.toString().replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,''));await route.fulfill({body,contentType:url.pathname==='/'?'text/html':file.endsWith('.css')?'text/css':'application/octet-stream'});}catch{await route.fulfill({status:404,body:''});}});
+ await page.goto('https://hub.test/');
+ for(const file of ['hub-core-v156.js','hub-spatial-v157.js','hub-free-v178.js','hub-runtime-v156.js'])await page.addScriptTag({content:await fs.readFile('renderer/'+file,'utf8')});
+ await page.evaluate(()=>{document.getElementById('app-shell').classList.remove('hidden');document.querySelectorAll('.screen').forEach(n=>n.classList.remove('active'));const root=document.createElement('section');root.id='screen-hub-v153';root.className='screen active';document.querySelector('.screens').append(root);
+ window.hubPlayer320={id:'p',currentPlanetId:'h',displayName:'Player'};window.hubPlanet320={id:'h',name:'Dock',locationType:'hub',hub:{maps:[{id:'main',name:'Main',width:2000,height:1400,fogEnabled:false,spawnPoints:[{id:'s',x:400,y:350}],objects:[{id:'item',name:'Console',type:'terminal',x:450,y:350,width:40,height:40,setFlag:'visited'}]}]}};
+ window.runtime320=GRPGHubRuntimeV156.create({root:()=>document.getElementById('screen-hub-v153'),currentPlayer:()=>hubPlayer320,currentPlanet:()=>hubPlanet320,isActive:()=>true,notify(){},commit:async fn=>fn(hubPlayer320),article:()=>null,item:()=>null});runtime320.show();});
+ const rects=()=>page.evaluate(()=>{const r=s=>{const b=document.querySelector(s).getBoundingClientRect();return {left:b.left,top:b.top,right:b.right,bottom:b.bottom,width:b.width,height:b.height};};return {camera:r('.hub-camera-v164'),root:r('#screen-hub-v153'),header:r('.topbar'),nav:r('.bottom-nav')};});
+ await page.waitForFunction(()=>document.querySelector('.hub-camera-v164').getBoundingClientRect().height>600);
+ let r=await rects();assert(r.camera.left>=r.nav.right);assert(r.camera.top>=r.header.bottom);assert(r.camera.width>1600,JSON.stringify(r));assert(r.camera.height>700,JSON.stringify(r));assert(r.camera.bottom<=900);assert.equal(await page.locator('.hub-panel-v153,[data-info],[data-market-terminal]').count(),0);
+ await page.locator('[data-object=item]').click();await page.locator('[data-interact-toggle]').click();assert(await page.locator('[data-use]').isVisible());await page.locator('[data-use]').click();assert(await page.evaluate(()=>hubPlayer320.hubState.flags.visited));
+ await page.screenshot({path:'/tmp/grpgi-hub-v320-desktop.png'});
+ await page.setViewportSize({width:800,height:700});await page.waitForFunction(()=>document.querySelector('.hub-camera-v164').getBoundingClientRect().width<850);r=await rects();assert(r.camera.top>=r.header.bottom);assert(r.camera.bottom<=r.nav.top,JSON.stringify(r));assert(r.camera.width>700);assert(r.camera.height>400,JSON.stringify(r));
+ await page.screenshot({path:'/tmp/grpgi-hub-v320-mobile.png'});
+ await page.evaluate(()=>runtime320.leave());assert.equal(await page.locator('#screen-hub-v153').evaluate(n=>n.style.position),'');assert.equal(await page.locator('#screen-hub-v153.hub-workspace-v320').count(),0);
+ assert.deepEqual(errors,[]);console.log('PASS Chromium v320: production web styles/runtime at 1920x900 + 800x700, full bounds below header/beside sidebar/above bottom dock, no side panel, interaction + commit and leave cleanup');
+}finally{await browser.close();}
