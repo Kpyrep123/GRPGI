@@ -151,6 +151,7 @@
   }
   normalizeCombatToken = function(token = {}) {
     const next = normalizeTokenBefore104(token);
+    if(token.cover321)next.cover321=clone(token.cover321);
     next.participantId193=String(token.participantId193||'');
     next.initiativeBattle193=String(token.initiativeBattle193||'');
     next.usage193=clone(token.usage193||{battle:{},scene:{}});
@@ -988,7 +989,7 @@
   }
   // World Config edits baseStats only; combat ranges are derived by Stats Engine.
 
-  function equipmentItem105(id) { return id ? normalizeEquipmentItemV2(Data.getItem?.(id) || EQUIPMENT?.[id] || {}) : null; }
+  function equipmentItem105(id) { const item=id?normalizeEquipmentItemV2(Data.getItem?.(id)||EQUIPMENT?.[id]||{}):null;return item&&window.GRPGGrenadeCatalogV321?window.GRPGGrenadeCatalogV321.upgrade(item):item; }
   const CONDITION_NAMES_V138=new Set(['dying','stabilized','prone','stunned','grappled','unconscious','handsBusy']);
   function conditionStateV138(token={}){
     window.GRPGCombatStateV291.stripMorale(token);
@@ -1863,6 +1864,7 @@
       } else if (x >= zone.x-pad && x <= zone.x + zone.w+pad && y >= zone.y-pad && y <= zone.y + zone.h+pad) return true;
     }
     for (const token of tokens) {
+      if (token.cover321&&(num(token.hpCurrent)<=0||num(Combat.getRuntime(scene.id)?.round,1)>=token.cover321.expiresRound))continue;
       if (token.id === ignoreTokenId || !token.blockMovement || (passingAllies229&&moving&&tokenTeam122(moving)===tokenTeam122(token))) continue;
       if (token.footprintV184 ? window.GRPGUnitSizeV184.contains(token,x,y,pad) : x >= token.x-pad && x <= token.x + token.w+pad && y >= token.y-pad && y <= token.y + token.h+pad) return true;
     }
@@ -1894,7 +1896,7 @@
   function coverBetween120(scene,a,b,directShot=false){
     const elevation=directShot?window.GRPGCombatVisionV225.elevationCover(scene,a,b):0;
     const found=elevation?[{name:'Высота',type:['','weak','partial','good'][elevation],armorBonus:elevation,hardness:0}]:[];
-    for(const asset of list(scene?.assets)){
+    for(const asset of [...list(scene?.assets),...coverAssets321(Combat.getRuntime(scene?.id))]){
       const type=normalizeCoverType120(asset?.coverType);
       if(type==='none')continue;
       const length=Math.max(.001,dist(a,b)),steps=Math.max(4,Math.ceil(length/.08));
@@ -3311,7 +3313,7 @@
     return{thinker,toggled:true};
   }
   async function processThinkers125(state={effects:[]}){
-    const runtime=Combat.getRuntime(),round=Math.max(1,Math.trunc(num(runtime?.round,1)));if(!runtime)return state;runtime.thinkersV125=list(runtime.thinkersV125).map(normalizeThinker125);
+    const runtime=Combat.getRuntime(),round=Math.max(1,Math.trunc(num(runtime?.round,1)));if(!runtime)return state;expireCovers321(runtime);runtime.thinkersV125=list(runtime.thinkersV125).map(normalizeThinker125);
     for(const thinkerId of runtime.thinkersV125.map(row=>row.id)){
       let thinker=runtime.thinkersV125.find(row=>row.id===thinkerId);if(!thinker)continue;const source=sourceForThinker125(thinker,runtime),context=thinkerContext125(thinker,runtime);
       if(thinker.expiresRound>0&&round>=thinker.expiresRound){runtime.thinkersV125=runtime.thinkersV125.filter(row=>row.id!==thinker.id);try{if(source){const result=await runLuaSource119(source,'OnThinkerDestroyed',context,'execute');if(result.hasHook)await applyLuaCommands119(result.commands,{...context,scriptSource:source},state);}}catch(error){console.error('SCENE_THINKER_DESTROY_V125',error);Toast.show(String(error?.message||error),'err');}appendCombatLog105(runtime,`Область «${thinker.name}» завершена.`);continue;}
@@ -3700,7 +3702,7 @@
     const partsTotal=parts.reduce((sum,row)=>sum+Math.max(0,num(row?.amount,0)),0);if(Math.abs(partsTotal-total)>.001){parts.length=0;parts.push({amount:total,absorptionSource:'all'});}
     const portions=new Map();
     const sources312={base:0,armor:0,shield:0,cover:0,gas:0,energy:0};
-    let absorbed=0,explosiveArmorBlocked=0,explosiveHit=defense.damageType==='explosive';
+    let absorbed=0,explosiveArmorBlocked=0,explosiveHit=false;
     for(const part of parts){
       const raw=Math.max(0,num(part.amount,0));
       if(!raw)continue;
@@ -3860,7 +3862,9 @@
           amount=await damageStages312(target,pending,reduced,{...context,attacker:damageSource204,target,damageType});absorbed=reduced.absorbed;state.blastReduction312=reduced;
         }
         if(receiptOwner312)Runtime312.remember(receiptOwner312,receipt312,'hp-committed');
+        const critical321=kind==='heal'&&command.preserveCritical321?{conditions:clone(target.conditionsV138||{}),critical:clone(target.critical229)}:null;
         const result=kind==='damage'?await applyHit199(target,amount,context.sourceName||'Lua',damageSource204,{damageType,rawDamage:command.amount,absorbed,blastReduction093:state.blastReduction312}):rules?.applyHeal?.(target,amount);
+        if(critical321){target.conditionsV138=critical321.conditions;target.critical229=critical321.critical;}
         updatePlayerHp105(target);
         if(kind==='heal')await emit204('OnHealApplied',target,{...context,target,targets:[target],damage:Math.max(0,num(result?.after)-num(result?.before))});
         appendCombatLog105(runtime,`${context.sourceName||'Lua'}: ${kind==='damage'?'урон':'лечение'} ${target.name} ${num(result?.before)} → ${num(result?.after)}${absorbed?` (поглощено ${absorbed})`:''}.`);
@@ -3870,6 +3874,7 @@
         const unit=tokenById119(command.unitId);if(!unit)throw Error('SetAbsOrigin: юнит не найден');const point={x:num(command.x),y:num(command.y)},before=centerOf(unit);if(point.x<0||point.y<0||point.x>scene.width||point.y>scene.height||command.checkCollision204!==false&&movementBlockedAt(scene,point.x,point.y,unit.id,hexMetrics107().tokenSize*.18))throw Error('SetAbsOrigin: точка заблокирована');const size=window.GRPGUnitSizeV184.info(unit.unitSize);if(!window.GRPGUnitSizeV184.inBounds(unit.unitSize,scene,point))throw Error('SetAbsOrigin: размер юнита выходит за карту');unit.x=point.x-(unit.footprintV184?size.ox:num(unit.w)/2);unit.y=point.y-(unit.footprintV184?size.oy:num(unit.h)/2);await positionEvents204(unit,before,command.movementKind204||'placement',state);
       }else if(kind==='move_between'){
         const caster=tokenById119(command.casterId),attacker=tokenById119(command.attackerId),target=tokenById119(command.targetId);if(caster&&attacker&&target){const before204=centerOf(caster),point=hexEndpointAtRange109(scene,centerOf(target),centerOf(attacker),Math.max(0,num(command.distance,1)));fitTokenToHex107(caster,scene,nearestHexCenter107(scene,point));await positionEvents204(caster,before204,'placement',state);}
+      }else if(kind==='create_cover321'){createCover321(command,context);
       }else if(kind==='create_thinker'){
         createThinker125(command,context);
       }else if(kind==='destroy_thinker'){
@@ -3954,7 +3959,7 @@
       const result=await runLuaSource119(source,hook,{...interactive,damage:state.damage,cover312:state.cover312||interactive.cover312,rollContext312:state.currentRoll312?rollContext312(state.currentRoll312):interactive.rollContext312},'execute');
       if(!result.hasHook||!result.eligible){delete pending312[interactive.eventId204];return{cancelled:false,result,context:interactive};}
       const request=list(result.commands).find(row=>row.kind==='request_targets'?!Object.hasOwn(interactive.targetRequests,String(row.key||'')):row.kind==='request_number'?!Object.hasOwn(interactive.inputs,String(row.key||row.name||'')):row.kind?.startsWith('request_')&&row.kind.endsWith('204')&&!Object.hasOwn(interactive.answers204,row.key));
-      if(!request){await applyLuaCommands119(result.commands,interactive,state);if(list(result.commands).some(command=>!command.kind?.startsWith('request_')&&command.kind!=='query_geometry204'))Runtime312.remember(source.ownerToken,previousBatch312||`batch:${interactive.eventId204}:${source.kind}:${source.id}:${hook}:${context.rollContext312?.id||''}`);delete pending312[interactive.eventId204];return{cancelled:false,result,context:interactive};}
+      if(!request){if(context.prepareOnly321){delete pending312[interactive.eventId204];return{cancelled:false,result,context:interactive};}await applyLuaCommands119(result.commands,interactive,state);if(list(result.commands).some(command=>!command.kind?.startsWith('request_')&&command.kind!=='query_geometry204'))Runtime312.remember(source.ownerToken,previousBatch312||`batch:${interactive.eventId204}:${source.kind}:${source.id}:${hook}:${context.rollContext312?.id||''}`);delete pending312[interactive.eventId204];return{cancelled:false,result,context:interactive};}
       const value=request.kind==='request_targets'?await chooseTargets119(request,interactive):request.kind==='request_number'?await requestLuaNumber119(request,interactive):await request204(request,interactive);
       if(value===null){delete pending312[interactive.eventId204];return{cancelled:true,result,context:interactive};}
       if(request.kind==='request_targets')interactive.targetRequests[String(request.key||'targets')]=value.map(row=>String(row.id));else if(request.kind==='request_number')interactive.inputs[String(request.key||request.name||'value')]=value;else interactive.answers204[request.key]=value;
@@ -4708,6 +4713,44 @@
     }
     return true;
   }
+  function coverAssets321(runtime=Combat.getRuntime()){
+    const round=num(runtime?.round,1);return list(runtime?.tokens).filter(t=>t.cover321&&num(t.hpCurrent)>0&&round<t.cover321.expiresRound).map(t=>({id:t.id,name:t.name,x:t.x,y:t.y,w:t.w,h:t.h,rotation:0,coverType:'partial',coverArmorBonus:t.cover321.armorBonus,coverHardness:t.cover321.hardness,coverPenetrable:false}));
+  }
+  function expireCovers321(runtime=Combat.getRuntime()){
+    if(!runtime)return;const round=num(runtime.round,1),gone=new Set(list(runtime.tokens).filter(t=>t.cover321&&(num(t.hpCurrent)<=0||round>=t.cover321.expiresRound)).map(t=>t.id));
+    runtime.tokens=list(runtime.tokens).filter(t=>!gone.has(t.id));runtime.initiativeOrder=list(runtime.initiativeOrder).filter(id=>!gone.has(id));
+  }
+  function createCover321(spec,context){
+    const runtime=Combat.getRuntime(),scene=Combat.getScene(),origin=spec.position||context.position;
+    if(!origin)throw Error('CreateCoverSegments: нужна точка');
+    expireCovers321(runtime);
+    const size=hexMetrics107().tokenSize*.9,first=nearestHexNode108(scene,origin);
+    const candidates=[first],seen=new Set([first.col+':'+first.row]);
+    // Search the actual impact area, including the second ring when its center is occupied.
+    for(let i=0;i<candidates.length;i++)for(const n of hexNeighbours108(scene,candidates[i])){
+      const key=n.col+':'+n.row;
+      if(!seen.has(key)&&hexDistancePoints109(scene,origin,n)<=num(spec.radius,2)){
+        seen.add(key);candidates.push(n);
+      }
+    }
+    const allowed=candidates.filter(n=>!movementBlockedAt(scene,n.x,n.y,'',size/2,true));
+    const used=[];
+    for(const n of allowed){
+      if(used.length>=num(spec.count,2))break;
+      if(used.length&&!hexNeighbours108(scene,used.at(-1)).some(p=>p.col===n.col&&p.row===n.row))continue;
+      const token=normalizeCombatToken({id:makeId('cover'),type:'object',name:spec.name||'Укрытие',hpCurrent:spec.hp,hpMax:spec.hp,w:size,h:size,x:n.x-size/2,y:n.y-size/2,locked:true,visibleToPlayers:true,showNameToPlayers:true,sharesVisionWithPlayers:false,blockMovement:true,blockSight:false,armorClass:0,armorClassOverrideV120:true,defense:spec.hardness,defenseOverrideV120:true,moveRange:0,visionRange:0,color:spec.color,cover321:{armorBonus:spec.armorBonus,hardness:spec.hardness,expiresRound:num(runtime.round,1)+num(spec.durationRounds,2)}});
+      token.image='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect x="4" y="10" width="92" height="80" rx="8" fill="#292925" stroke="#d6ac68" stroke-width="5"/><path d="M20 25h60v12H20zm0 23h60v12H20zm0 23h60v12H20z" fill="#d6ac68"/></svg>');runtime.tokens.push(token);used.push(n);
+    }
+    appendCombatLog105(runtime,`${context.sourceName||'Lua'}: создано сегментов укрытия ${used.length}.`);return used;
+  }
+  async function prepareGrenade321(grenade,attacker,targets,position,eventId){
+    if(!grenade.luaEnabled||!String(grenade.luaScript||'').trim())return null;
+    const source={id:grenade.id,name:grenade.name,kind:'equipment',ownerToken:attacker,raw:grenade,script:grenade.luaScript,mode:'active',costMode204:'native'};
+    const state={damage:0,effects:[]},meta=await resolvedAbilityMetadata125(source,grenade,attacker),context={caster:attacker,attacker,target:targets[0]||null,targets,position,weapon:grenade,ability:grenade,eventId204:eventId,scriptSource:source,sourceName:grenade.name,prepareOnly321:true,inputs:{},targetRequests:{}};
+    const phase=await runInteractiveLuaHookV138(source,'OnAbilityPhaseStart',context,state);if(phase.cancelled)return false;
+    const executed=await runInteractiveLuaHookV138(source,'OnAbilityExecuted',{...phase.context,eventId204:eventId+':executed'},state);if(executed.cancelled)return false;
+    return{source,meta,phase,executed,state};
+  }
   async function commitGrenade105(point){
     if(local.commandBusy191){Toast.show(operationReason191(),'info');return;}
     const scene=Combat.getScene(),runtime=Combat.getRuntime(),selectedAttacker=selectedToken104(),selectedGrenade=grenadeForToken105(selectedAttacker);
@@ -4728,10 +4771,14 @@
       let refs=combatTransactionRefs120(transaction),attacker=refs.attacker,targets=refs.targets,grenade=grenadeForToken105(attacker);
       if(!grenade)throw new Error('Граната уже отсутствует в инвентаре');
       const declaredContext={attacker,caster:attacker,target:null,targets,weapon:grenade,damage:0,damageType:damageType202(grenade),hit:false,sourceName:grenade.name},declaredState={damage:0,effects:[]};await runAutomaticHooks119(attacker,'OnAttackDeclared',declaredContext,declaredState);await chooseReaction119('OnAttackDeclared',declaredContext,declaredState);
-      const entered=await requestDamageRoll119({title:`Граната: ${grenade.name} · ${damageLabel202(damageType202(grenade))}`,source:attacker,expression:String(grenade.damage||''),damageBonus:num(grenade.damageBonus,0),targets});if(!entered)return;
+      const entered=!['','0'].includes(String(grenade.damage||'').trim())||num(grenade.damageBonus)>0?await requestDamageRoll119({title:`Граната: ${grenade.name} · ${damageLabel202(damageType202(grenade))}`,source:attacker,expression:String(grenade.damage||''),damageBonus:num(grenade.damageBonus,0),targets}):{damageRoll:0};if(!entered)return;
+      const plan321=await prepareGrenade321(grenade,attacker,targets,impact,'grenade:'+transaction.id+':'+makeId('event'));if(plan321===false)return;
       refs=combatTransactionRefs120(transaction);attacker=refs.attacker;targets=refs.targets;grenade=grenadeForToken105(attacker);
+      if(plan321)transaction.effectSnapshot321={runtime:clone(refs.runtime),scene:clone(refs.scene),users:clone(App.state.users)};
       if(!grenade||String(grenade.id)!==String(selectedGrenade.id)||!consumeGrenade105(attacker,selectedGrenade.id))throw new Error('Граната отсутствует в инвентаре персонажа');
       attacker.actionUsed=true;
+      if(plan321){for(const execution of [plan321.phase,plan321.executed])await applyLuaCommands119(execution.result.commands,{...execution.context,prepareOnly321:false},plan321.state);if(['aura','persistent_area','toggle_aura'].includes(plan321.meta.behavior))await toggleOrCreateBehaviorThinker125(plan321.meta,plan321.source,plan321.executed.context);declaredState.effects.push(...plan321.state.effects);}
+      delete transaction.effectSnapshot321;
       const rolledTotal=Math.max(0,Math.round(num(entered.damageRoll)+num(grenade.damageBonus,0))),affected=[],allEffects={effects:[]};
       const incomingCategory=damageType202(grenade),explosionId312=makeId('explosion');
       let beforeContext={explosion312:{id:explosionId312},attacker,caster:attacker,target:null,targets,weapon:grenade,damage:rolledTotal,damageType:incomingCategory,hit:true,sourceName:grenade.name};
@@ -4759,7 +4806,7 @@
       local.preview={...preview,end:impact,effect:'grenade',label:`${grenade.name}: базовый урон ${rolledTotal} · целей ${affected.length}`};
       Combat.syncInitiative(scene.id,false);Combat.render();flushLuaEffects119(allEffects);await checkpointCombat120('Сцена: граната и урон',true);
       setTimeout(()=>{if(local.preview?.effect==='grenade'){local.preview=null;refreshPreviewDom104();}},1300);
-    }catch(error){operationFailure194(error);console.error('SCENE_GRENADE_V119_FAILED',error);Toast.show(String(error?.message||error),'err');}
+    }catch(error){if(transaction.effectSnapshot321){const saved=transaction.effectSnapshot321;Object.assign(Combat.getRuntime(transaction.sceneId),saved.runtime);Object.assign(COMBAT_SCENES[transaction.sceneId],saved.scene);App.state.users=saved.users;delete transaction.effectSnapshot321;}operationFailure194(error);console.error('SCENE_GRENADE_V119_FAILED',error);Toast.show(String(error?.message||error),'err');}
     finally{finishCombatTransaction120(transaction);}
   }
   function beginPan105(event,viewport){
@@ -4949,7 +4996,7 @@
     const current=list(liveRuntime.tokens).find(token=>token.id===liveRuntime.initiativeOrder?.[liveRuntime.turnIndex]);
     const angle=current?.playerId&&!current.hidden&&current.visibleToPlayers!==false&&inBattle191(scene)?scene.playerSides231?.[current.playerId]:0;
     runtime.playerDisplayAngle231=[90,180,270].includes(angle)?angle:0;
-    const displayScene=clone(scene);delete displayScene.playerSides231;displayScene.showInitiativeToPlayers=inBattle191(scene);displayScene.templates=[...list(displayScene.templates),...thinkerZoneModels125(liveRuntime,scene).filter(row=>row.visibleToPlayers!==false)];
+    const displayScene=clone(scene);delete displayScene.playerSides231;displayScene.showInitiativeToPlayers=inBattle191(scene);displayScene.assets=[...list(displayScene.assets),...coverAssets321(liveRuntime).map(a=>({...a,visibleToPlayers:true,opacity:0,color:'#d6ac68'}))];displayScene.templates=[...list(displayScene.templates),...thinkerZoneModels125(liveRuntime,scene).filter(row=>row.visibleToPlayers!==false)];
     const preview=Combat.getScene()?.id===scene.id&&previewVisibleToPlayers128(scene,liveRuntime,local.preview)?clone(local.preview):null;
     const shots=recentShots247.filter(shot=>shot.sceneId===scene.id&&Date.now()-shot.at<shot.duration+1500&&previewVisibleToPlayers128(scene,liveRuntime,shot)
       &&(!shot.targetTokenId||previewVisibleToPlayers128(scene,liveRuntime,{sourceTokenId:shot.targetTokenId})));
