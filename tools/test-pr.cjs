@@ -21,6 +21,7 @@ const checks = [
   ['tests/combat-hud-v226.dom.mjs'],
   ['tests/combat-display-v322.dom.mjs'],
   ['tests/combat-health-v322.dom.mjs'],
+  ['tests/movement-triggers-v323.dom.mjs'],
   ['tests/v140-world-integrity.cjs'],
   ['tests/world-sync-v300.cjs'],
   ['tests/world-sync-v301.cjs'],

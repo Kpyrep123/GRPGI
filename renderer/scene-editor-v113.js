@@ -159,6 +159,7 @@
     next.unitSize=window.GRPGUnitSizeV184.normalize(token.unitSize);
     next.footprintV184=token.footprintV184===true;
     next.visibleToPlayers = token.visibleToPlayers !== false;
+    next.teamId=String(token.teamId||token.factionId||'');
     next.sharesVisionWithPlayers = token.sharesVisionWithPlayers == null ? Boolean(token.playerId) : Boolean(token.sharesVisionWithPlayers);
     next.visionRange = Math.max(0, num(token.visionRange, 0));
     next.moveRange = Math.max(0, num(token.moveRange, 0));
@@ -993,7 +994,7 @@
   }
   // World Config edits baseStats only; combat ranges are derived by Stats Engine.
 
-  function equipmentItem105(id) { const item=id?normalizeEquipmentItemV2(Data.getItem?.(id)||EQUIPMENT?.[id]||{}):null;return item&&window.GRPGGrenadeCatalogV321?window.GRPGGrenadeCatalogV321.upgrade(item):item; }
+  function equipmentItem105(id) { const item=id?normalizeEquipmentItemV2(Data.getItem?.(id)||EQUIPMENT?.[id]||{}):null;const upgraded=item&&window.GRPGGrenadeCatalogV321?window.GRPGGrenadeCatalogV321.upgrade(item):item;return upgraded&&window.GRPGMovementCatalogV323?window.GRPGMovementCatalogV323.upgrade(upgraded):upgraded; }
   const CONDITION_NAMES_V138=new Set(['dying','stabilized','prone','stunned','grappled','unconscious','handsBusy','cannotHeal']);
   function conditionStateV138(token={}){
     window.GRPGCombatStateV291.stripMorale(token);
@@ -1709,9 +1710,8 @@
           destination=point;
         }
         if(destination!==origin){
-          fitTokenToHex107(target,scene,destination);
-          await positionEvents204(target,before,'forced');
-          appendCombatLog105(runtime,`Толчок: ${target.name} перемещён на ${hexLabel109(hexDistancePoints109(scene,origin,destination))}.`);
+          const moveEffects323={effects:[]};await displaceUnit323({unitId:target.id,x:destination.x,y:destination.y},{caster:attacker},moveEffects323);flushLuaEffects119(moveEffects323);
+          appendCombatLog105(runtime,`Толчок: ${target.name} перемещён на ${hexLabel109(hexDistancePoints109(scene,origin,centerOf(target)))}.`);
         }
       }
     }
@@ -2324,7 +2324,7 @@
   function renderPostureAction128(){const state=postureAvailability128(),token=selectedToken104();return `<button class="secondary scene-posture-action-v128" type="button" data-scene-posture-v128 ${state.enabled?'':'disabled'} title="${html(state.reason)}">${token?.proneV122?'ВСТАТЬ':'ЛЕЧЬ'}${state.cost?` · ${state.cost}`:''}</button>`;}
   function renderBurstFinish122(){const token=selectedToken104();return token?.burstStateV122?`<button class="secondary active" type="button" data-scene-burst-finish-v122>ЗАВЕРШИТЬ ОЧЕРЕДЬ (${Math.max(0,token.burstStateV122.maxShots-token.burstStateV122.nextShot+1)})</button>`:'';}
   function renderMalfunctionAction122(){const token=selectedToken104(),weapon=weaponForToken105(token),jammed=Boolean(token?.weaponMalfunctionsV122?.[weapon?.id]),enabled=jammed&&canCombatAct129(token)&&!actionSpent191(token);return jammed?`<button class="secondary" type="button" data-scene-clear-malfunction-v122 ${enabled?'':'disabled'}>УСТРАНИТЬ ОТКАЗ</button>`:'';}
-  function skillForScene118(id){try{return Data.getSkill?.(id)||Data.skills?.[id]||worldData?.skills?.SKILLS?.[id]||null;}catch{return null;}}
+  function skillForScene118(id){try{const skill=Data.getSkill?.(id)||Data.skills?.[id]||worldData?.skills?.SKILLS?.[id]||null;return skill&&window.GRPGMovementCatalogV323?window.GRPGMovementCatalogV323.upgrade(skill):skill;}catch{return null;}}
   const basicSkills229=Object.fromEntries([
     ['skill_766282','Прицеливание','Действие. До +3 к попаданию и урону по выбранной цели для одного выстрела.'],
     ['skill_378845','Помощь','Действие один раз за сцену. +1 + Воля помощника к одной выбранной проверке.'],
@@ -3087,33 +3087,34 @@
     local.moveBusyV122=true;
     try{
       if(!preview.steps){if(returnDrone231(token,preview.returnOwnerId231,scene,runtime))await checkpointCombat120('Возврат дрона',true);return;}
-      let opportunity={alive:true,reactionUsed:false};const effects={damage:0,effects:[]};await emit204('OnMoveStart',token,{attacker:token,target:token,movementKind204:'normal'},effects);
+      let opportunity={alive:true,reactionUsed:false};const route323={id:makeId('route'),additional:false,dash:token.dashUsedV198===true,steps:0,spent:0},moveContext323={attacker:token,target:token,unit:token,movementKind204:'normal',route312:route323,action204:token.dashUsedV198?'Рывок':'Перемещение'};const effects={damage:0,effects:[]};await emitMovementEvent323('OnMoveStart',token,moveContext323,effects);
       const sources=await prepareSources228(list(runtime.tokens).filter(actor=>!withdrawn194(actor)).flatMap(scriptSourcesForToken119));
       const stepHooks=sources.some(source=>handlesHook228(source,'OnPositionChanged')||handlesHook228(source,'OnMoveStep')||handlesHook228(source,'BeforeMoveStep'));
       const opportunityPossible=inBattle191()&&!token.disengagedV122&&list(runtime.tokens).some(actor=>
         actor.id!==token.id&&tokenTeam122(actor)!==tokenTeam122(token)&&reactionAvailable195(actor)
         && preview.points.some(point=>window.GRPGUnitSizeV184.distance(actor,token,undefined,point)<=1));
-      const stepByStep=stepHooks||opportunityPossible||list(runtime.thinkersV125).length>0;
+      const stepByStep=stepHooks||opportunityPossible||list(runtime.thinkersV125).length>0||list(runtime.tokens).some(t=>list(t.luaCombat312?.prepared).some(p=>['OnPositionChanged','OnMoveStep','BeforeMoveStep','OnUnitEnter','OnUnitLeave'].includes(p.trigger)));
       let moved=false;
       for(const next of preview.points.slice(1)){
+        if(effects.stopRoute312||!moved&&dist(centerOf(token),preview.points[0])>.001)break;
         if(next===preview.points.at(-1)&&movementBlockedAt(scene,next.x,next.y,token.id,hexMetrics107().tokenSize*.18))break;
         const before=centerOf(token);if(!canMechanicalMove108(token))break;
-        effects.stopRoute312=false;await emit204('BeforeMoveStep',token,{unit:token,attacker:token,target:token,route312:{next,previous:before},oldPosition204:before,newPosition204:next},effects);if(effects.stopRoute312||!canMechanicalMove108(token))break;
+        effects.stopRoute312=false;await emitMovementEvent323('BeforeMoveStep',token,{...moveContext323,route312:{...route323,next,previous:before},oldPosition204:before,newPosition204:next},effects);if(effects.stopRoute312||!canMechanicalMove108(token))break;
         if(stepByStep&&inBattle191()&&!token.disengagedV122){const resolved=await resolveOpportunityAttacks122(token,[before,next]);opportunity.reactionUsed ||=resolved.reactionUsed;if(!resolved.alive)break;}
         if(!canMechanicalMove108(token)||dist(centerOf(token),before)>.001||movementSegmentBlocked(scene,before,next,token.id,hexMetrics107().tokenSize*.18,true))break;
         const cost=terrainCostAt122(scene,next);if(inBattle191()&&cost>tokenMoveBudget198(token,scene)-num(token.movedThisTurn))break;
         const carried312=token.luaCombat312?.grapple?.role==='holder'?tokenById119(token.luaCombat312.grapple.otherId):null,carriedBefore312=carried312?centerOf(carried312):null;
         if(!jointStep312(token,next,scene))break;token.movedThisTurn=Math.max(0,num(token.movedThisTurn))+cost;
-        moved=true;
+        moved=true;route323.steps++;route323.spent+=cost;
         if(stepByStep){
-          await sealOperation194('Подтверждён шаг перемещения');
-          await positionEvents204(token,before,'normal',effects);if(carried312)await positionEvents204(carried312,carriedBefore312,'dragged',effects);
-          await emit204('OnMoveStep',token,{attacker:token,target:token,movementKind204:'normal',oldPosition204:before,newPosition204:centerOf(token)},effects);
+          await positionEvents204(token,before,'normal',effects,moveContext323);if(carried312)await positionEvents204(carried312,carriedBefore312,'dragged',effects);
+          await emitMovementEvent323('OnMoveStep',token,{...moveContext323,oldPosition204:before,newPosition204:centerOf(token)},effects);
+          await sealOperation194('Подтверждён шаг перемещения и события областей');
         }
-        if(dist(centerOf(token),next)>.001)break;
+        if(effects.stopRoute312||dist(centerOf(token),next)>.001)break;
       }
       if(moved&&!stepByStep){for(const actor of list(runtime.tokens))expireAim229(actor);await sealOperation194('Подтверждено перемещение');}
-      await emit204('OnMoveEnd',token,{attacker:token,target:token,movementKind204:'normal'},effects);flushLuaEffects119(effects);
+      await emitMovementEvent323('OnMoveEnd',token,moveContext323,effects);flushLuaEffects119(effects);
       const returned=preview.returnOwnerId231&&!preview.limited&&returnDrone231(token,preview.returnOwnerId231,scene,runtime);
       local.preview=returned?null:{...preview,effect:'move',movedTokenId:token.id};
       await checkpointCombat120(opportunity.reactionUsed?'Сцена: атака по возможности и перемещение':'Сцена: перемещение',opportunity.reactionUsed||returned);
@@ -3494,6 +3495,10 @@
     const row=equipmentBaseline311?null:window.GRPGEquipmentStatsV311?.get(token,slot);
     return row?list(row.appliedAberrations).map(effect=>effect.id):list(copy?.aberration252?.effects);
   }
+  async function emitMovementEvent323(hook,unit,context,state){
+    // Each physical transition is a new event, not a replay of its parent ability.
+    return emit204(hook,unit,{...context,eventId204:makeId('movement-event'),parentEventId204:context.eventId204||context.parentEventId204||eventStack204.at(-1)||''},state);
+  }
   let routeDepth312=0;
   function routeAllowed312(unit,additional=false){
     const c=conditionStateV138(unit);return num(unit.hpCurrent)>0&&!unit.dead229&&!unit.locked&&!isTurretToken129(unit)&&!c.dying&&!c.unconscious&&!c.stunned&&!c.grappled&&!restriction312(unit,'no_movement')&&movementState198(unit,Combat.getScene()).factor>0&&(!isControlledDevice200(unit)||droneLinkState129(unit).ok)&&!(unit.aberrationControl287?.rootUntil>=num(unit.ownTurnV199))&&(additional||canMechanicalMove108(unit));
@@ -3517,11 +3522,12 @@
       if(context.caster&&command.receipt312)Runtime312.remember(context.caster,command.receipt312,'route-started');
       let spent=0,steps=0;const route={id:makeId('route'),additional:command.additional===true,budget,spent:0,steps:0};
       const effects={damage:0,effects:[],route312:route};
-      await emit204('OnMoveStart',unit,{...context,unit,attacker:unit,target:unit,route312:route,movementKind204:command.additional?'additional':'normal'},effects);
+      await emitMovementEvent323('OnMoveStart',unit,{...context,unit,attacker:unit,target:unit,route312:route,movementKind204:command.additional?'additional':'normal'},effects);
       for(const next of path.slice(1,513)){
+        if(effects.stopRoute312||steps===0&&dist(centerOf(unit),path[0])>.001)break;
         unit=tokenById119(command.unitId);if(!unit||!routeAllowed312(unit,command.additional))break;
         const before=centerOf(unit),step={...route,next,previous:before};effects.stopRoute312=false;
-        try{await emit204('BeforeMoveStep',unit,{...context,unit,attacker:unit,target:unit,route312:step,newPosition204:next,oldPosition204:before},effects);}catch(error){if(effects.cancelled204)break;throw error;}
+        try{await emitMovementEvent323('BeforeMoveStep',unit,{...context,unit,attacker:unit,target:unit,route312:step,movementKind204:command.additional?'additional':'normal',newPosition204:next,oldPosition204:before},effects);}catch(error){if(effects.cancelled204)break;throw error;}
         unit=tokenById119(command.unitId);if(effects.stopRoute312||!unit||!routeAllowed312(unit,command.additional)||dist(before,centerOf(unit))>.001)break;
         const cost=terrainCostAt122(scene,next);if(spent+cost>budget||!command.additional&&inBattle191()&&cost>tokenMoveBudget198(unit,scene)-num(unit.movedThisTurn))break;
         if(inBattle191()&&!unit.disengagedV122){const result=await resolveOpportunityAttacks122(unit,[before,next]);if(!result.alive)break;}
@@ -3529,12 +3535,52 @@
         const carried=unit.luaCombat312?.grapple?.role==='holder'?tokenById119(unit.luaCombat312.grapple.otherId):null,carriedBefore=carried?centerOf(carried):null;
         if(!jointStep312(unit,next,scene))break;
         spent+=cost;steps++;route.spent=spent;route.steps=steps;if(!command.additional)unit.movedThisTurn=num(unit.movedThisTurn)+cost;
-        await positionEvents204(unit,before,command.additional?'additional':'normal',effects);
-        if(carried)await positionEvents204(carried,carriedBefore,'dragged',effects);
-        await emit204('OnMoveStep',unit,{...context,unit,attacker:unit,target:unit,route312:route,oldPosition204:before,newPosition204:centerOf(unit)},effects);
+        await positionEvents204(unit,before,command.additional?'additional':'normal',effects,{...context,route312:route,movementSourceId323:context.caster?.id||''});
+        if(carried)await positionEvents204(carried,carriedBefore,'dragged',effects,{route312:route});
+        await emitMovementEvent323('OnMoveStep',unit,{...context,unit,attacker:unit,target:unit,route312:route,movementKind204:command.additional?'additional':'normal',oldPosition204:before,newPosition204:centerOf(unit)},effects);
         await sealOperation194('Подтверждён шаг Lua-маршрута');
+        if(effects.stopRoute312||dist(centerOf(unit),next)>.001)break;
       }
-      await emit204('OnMoveEnd',unit,{...context,unit,attacker:unit,target:unit,route312:route},effects);state.effects.push(...effects.effects);return route;
+      await emitMovementEvent323('OnMoveEnd',unit,{...context,unit,attacker:unit,target:unit,route312:route,movementKind204:command.additional?'additional':'normal'},effects);state.effects.push(...effects.effects);return route;
+    }finally{routeDepth312--;}
+  }
+  function solidAssetCrossing323(scene,a,b,padding=0){
+    return list(scene.assets).some(asset=>{
+      if(!asset.blockMovement||asset.imageMeta?.alphaMask)return false;
+      const angle=-num(asset.rotation)*Math.PI/180,c=Math.cos(angle),s=Math.sin(angle),cx=num(asset.x)+num(asset.w,1)/2,cy=num(asset.y)+num(asset.h,1)/2;
+      const local=p=>({x:(p.x-cx)*c-(p.y-cy)*s,y:(p.x-cx)*s+(p.y-cy)*c}),start=local(a),end=local(b);let low=0,high=1;
+      for(const [axis,half] of [['x',num(asset.w,1)/2+padding],['y',num(asset.h,1)/2+padding]]){const delta=end[axis]-start[axis];if(Math.abs(delta)<1e-10){if(Math.abs(start[axis])>half)return false;continue;}const u=(-half-start[axis])/delta,v=(half-start[axis])/delta;low=Math.max(low,Math.min(u,v));high=Math.min(high,Math.max(u,v));if(low>high)return false;}
+      return high>1e-8&&low<1;
+    });
+  }
+  // Physical displacement follows a straight hex line; it never searches around walls.
+  async function displaceUnit323(command,context={},state={effects:[]}){
+    if(routeDepth312>=4)throw Error('Превышена глубина перемещений');routeDepth312++;
+    try{
+      const scene=Combat.getScene(),unit=tokenById119(command.unitId);if(!unit)throw Error('DisplaceUnit: участник не найден');
+      const origin=centerOf(unit),destination={x:num(command.x),y:num(command.y)};
+      if(!window.GRPGUnitSizeV184.inBounds(unit.unitSize,scene,destination))throw Error('DisplaceUnit: точка за пределами карты');
+      const distance=hexDistancePoints109(scene,origin,destination);if(distance>512)throw Error('DisplaceUnit: более 512 шагов');
+      const route={id:makeId('displacement'),forced:true,additional:false,budget:distance,spent:0,steps:0};
+      const effects={damage:0,effects:[],route312:route},base={...context,unit,attacker:unit,target:unit,route312:route,movementKind204:'forced',movementSourceId323:context.caster?.id||context.attacker?.id||''};
+      if(context.caster&&command.receipt312)Runtime312.remember(context.caster,command.receipt312,'displacement-started');
+      await emitMovementEvent323('OnMoveStart',unit,base,effects);
+      for(let i=1;i<=distance;i++){
+        const before=centerOf(unit),next=hexEndpointAtRange109(scene,origin,destination,i);
+        if(unit.dead229||withdrawn194(unit)||effects.stopRoute312||i===1&&dist(centerOf(unit),origin)>.001||i>1&&num(unit.hpCurrent)<=0)break;
+        effects.stopRoute312=false;
+        try{await emitMovementEvent323('BeforeMoveStep',unit,{...base,route312:{...route,next,previous:before},oldPosition204:before,newPosition204:next},effects);}catch(error){if(effects.cancelled204)break;throw error;}
+        if(effects.stopRoute312||dist(before,centerOf(unit))>.001||unit.dead229||withdrawn194(unit))break;
+        if(command.checkCollision204!==false&&(movementSegmentBlocked(scene,before,next,unit.id,hexMetrics107().tokenSize*.18)||solidAssetCrossing323(scene,before,next,hexMetrics107().tokenSize*.18)))break;
+        if(!window.GRPGUnitSizeV184.inBounds(unit.unitSize,scene,next))break;
+        if(unit.luaCombat312?.grapple)releaseGrapple312(unit);
+        fitTokenToHex107(unit,scene,next);route.steps++;route.spent++;
+        await positionEvents204(unit,before,'forced',effects,base);
+        await emitMovementEvent323('OnMoveStep',unit,{...base,oldPosition204:before,newPosition204:centerOf(unit)},effects);
+        await sealOperation194('Подтверждён шаг принудительного смещения');
+        if(effects.stopRoute312||unit.dead229||num(unit.hpCurrent)<=0||dist(centerOf(unit),next)>.001)break;
+      }
+      await emitMovementEvent323('OnMoveEnd',unit,base,effects);state.effects.push(...effects.effects);return route;
     }finally{routeDepth312--;}
   }
   function deviceContext312(unit){
@@ -3599,6 +3645,7 @@
       }
       case 'shield_block312':shieldBlock312(unit,command.slot,command.amount,state);return true;
       case 'route312':await routeMove312(command,context,state);return true;
+      case 'displace323':await displaceUnit323(command,context,state);return true;
       case 'stop_route312':state.stopRoute312=true;return true;
       case 'grapple312':setGrapple312(unit,tokenById119(command.targetId));return true;
       case 'release_grapple312':if(unit)releaseGrapple312(unit);return true;
@@ -3607,7 +3654,7 @@
       }
       case 'prepare312':{
         if(!unit||actionSpent191(unit)||!canCombatAct129(unit))throw Error('Для подготовки нужно Действие');
-        if(!['OnActionDeclared','OnAttackDeclared','BeforeAttackRoll','AfterAttackRoll','OnAttackResolved','OnMiss','OnDamageApplied','AfterArmor','AfterShieldBlock','OnMoveStart','BeforeMoveStep','OnMoveStep','OnMoveEnd','OnPositionChanged','OnUnitEnter','OnUnitLeave','OnTurnStart','OnTurnEnd','OnRoundStart','OnRoundEnd','OnConditionChanged'].includes(command.trigger))throw Error('Неподдерживаемый триггер заготовки');
+        if(!['OnActionDeclared','OnAttackDeclared','BeforeAttackRoll','AfterAttackRoll','OnAttackResolved','OnMiss','OnDamageApplied','AfterArmor','AfterShieldBlock','OnMoveStart','BeforeMoveStep','OnMoveStep','OnMoveEnd','OnPositionChanged','OnForcedMove','OnUnitEnter','OnUnitLeave','OnTurnStart','OnTurnEnd','OnRoundStart','OnRoundEnd','OnConditionChanged'].includes(command.trigger))throw Error('Неподдерживаемый триггер заготовки');
         const row={...clone(command),sourceKind:context.scriptSource?.kind||'',sourceId:context.scriptSource?.id||'',id:command.id||command.receipt312||makeId('prepared'),uses:1,duration:effectDuration312(command.duration312,unit)};Runtime312.state(unit).prepared=Runtime312.state(unit).prepared.filter(previous=>previous.id!==row.id);Runtime312.state(unit).prepared.push(row);unit.actionUsed=true;return true;
       }
       case 'device312':{
@@ -3746,7 +3793,7 @@
     const runtime=Combat.getRuntime(),scene=Combat.getScene(),targets=list(context.targets).filter(Boolean);
     const compactEntity=value=>value?{id:String(value.id||''),name:String(value.name||''),type:String(value.type||''),weaponCategory:String(value.weaponCategory||''),damageType:damageType202(value),damage:String(value.damage||''),damageBonus:num(value.damageBonus),hitBonus:num(value.hitBonus),range:num(value.range),behavior:normalizeAbilityBehavior125(value.abilityBehavior||value.behavior),castRange:num(value.castRange),areaRadius:num(value.areaRadius??value.aoeRadius),thinkerDuration:num(value.thinkerDuration??value.durationRounds),thinkerInterval:num(value.thinkerInterval??value.intervalRounds,1),tags:list(value.tags).map(String)}:{};
     const raw=source.raw||{},position=context.position&&typeof context.position==='object'?{x:num(context.position.x),y:num(context.position.y)}:null,thinker=context.thinker&&typeof context.thinker==='object'?clone(context.thinker):null;
-    return {session204:{...epochContext204(source.ownerToken),mode:inBattle191()?'combat':'normal'},objects204:list(scene?.assets).map(row=>({id:row.id,name:row.name,...centerOf(row)})),source:{costMode204:source.costMode204||'legacy',state204:clone(source.ownerToken?.luaState204?.[source.kind+':'+source.id]||{}),id:source.id,name:source.name,kind:source.kind,ownerId:String(source.ownerToken?.id||source.ownerId||''),behavior:normalizeAbilityBehavior125(raw.abilityBehavior||raw.behavior),castRange:num(raw.castRange),areaRadius:num(raw.areaRadius??raw.aoeRadius),thinkerDuration:num(raw.thinkerDuration??raw.durationRounds),thinkerInterval:num(raw.thinkerInterval??raw.intervalRounds,1),tags:list(raw.tags).map(String)},units:readUnits?readUnits():luaUnitRows119(runtime,scene),params:{...actionContext312(context),rollContext312:context.rollContext312,cover312:context.cover312||coverContext312(context.attacker,context.target,context.weapon),damageStage312:context.damageStage312,explosion312:context.explosion312,deviceCommand312:context.deviceCommand312||deviceContext312(context.caster||source.ownerToken),prepared312:context.prepared312,route312:context.route312,rollType225:context.rollType225,roll225:context.roll225,rollingUnitId225:String(context.rollingUnit225?.id||''),condition225:context.condition225,enabled225:context.enabled225,answers204:context.answers204||{},geometry204:context.geometry204||{},eventId204:context.eventId204||'',parentEventId204:context.parentEventId204||'',unitId204:String(context.unit?.id||context.attacker?.id||''),action204:context.action204||'',movementKind204:context.movementKind204||'',oldPosition204:context.oldPosition204,newPosition204:context.newPosition204,hpLost204:context.hpLost204,rawDamage204:context.rawDamage204,absorbed204:context.absorbed204,reason204:context.reason204,event:String(context.event||''),attackerId:String(context.attacker?.id||''),targetId:String(context.target?.id||targets[0]?.id||''),targetIds:targets.map(row=>String(row.id)),casterId:String(context.caster?.id||source.ownerToken?.id||source.ownerId||''),damage:num(context.damage),damageType:window.GRPGDamageTypesV202.normalize(context.damageType)||damageType202(context.weapon||context.ability||raw),attackBonus:num(context.attackBonus),defenseBonus:num(context.defenseBonus),attackRoll:context.attackRoll,defenseRoll:context.defenseRoll,attackTotal:context.attackTotal,defenseTotal:context.defenseTotal,attackMargin:context.attackMargin,hit:context.hit===true,critical:context.critical===true,toggled:context.toggled===true,position,thinker,inputs:context.inputs&&typeof context.inputs==='object'?context.inputs:{},targetRequests:context.targetRequests&&typeof context.targetRequests==='object'?context.targetRequests:{},weapon:{...compactEntity(context.weapon),instanceId:context.attacker&&context.weapon?equippedEntryV138(context.attacker,context.weaponSlot||context.weapon.id)?itemRuntimeStateV138(context.attacker,context.weapon,context.weaponSlot||equippedEntryV138(context.attacker,context.weapon.id).slot).id:'':''},ammo:compactEntity(context.ammo),ammoSpent:context.ammoSpent,weaponSlot:context.weaponSlot,ability:compactEntity(context.ability)}};
+    return {session204:{...epochContext204(source.ownerToken),mode:inBattle191()?'combat':'normal'},objects204:list(scene?.assets).map(row=>({id:row.id,name:row.name,...centerOf(row)})),source:{costMode204:source.costMode204||'legacy',state204:clone(source.ownerToken?.luaState204?.[source.kind+':'+source.id]||{}),id:source.id,name:source.name,kind:source.kind,ownerId:String(source.ownerToken?.id||source.ownerId||''),behavior:normalizeAbilityBehavior125(raw.abilityBehavior||raw.behavior),castRange:num(raw.castRange),areaRadius:num(raw.areaRadius??raw.aoeRadius),thinkerDuration:num(raw.thinkerDuration??raw.durationRounds),thinkerInterval:num(raw.thinkerInterval??raw.intervalRounds,1),tags:list(raw.tags).map(String)},units:readUnits?readUnits():luaUnitRows119(runtime,scene),params:{...actionContext312(context),rollContext312:context.rollContext312,cover312:context.cover312||coverContext312(context.attacker,context.target,context.weapon),damageStage312:context.damageStage312,explosion312:context.explosion312,deviceCommand312:context.deviceCommand312||deviceContext312(context.caster||source.ownerToken),prepared312:context.prepared312,route312:context.route312,rollType225:context.rollType225,roll225:context.roll225,rollingUnitId225:String(context.rollingUnit225?.id||''),condition225:context.condition225,enabled225:context.enabled225,answers204:context.answers204||{},geometry204:context.geometry204||{},eventId204:context.eventId204||'',parentEventId204:context.parentEventId204||'',unitId204:String(context.unit?.id||context.attacker?.id||''),action204:context.action204||'',movementKind204:context.movementKind204||'',movementSourceId323:context.movementSourceId323||'',oldPosition204:context.oldPosition204,newPosition204:context.newPosition204,hpLost204:context.hpLost204,rawDamage204:context.rawDamage204,absorbed204:context.absorbed204,reason204:context.reason204,event:String(context.event||''),attackerId:String(context.attacker?.id||''),targetId:String(context.target?.id||targets[0]?.id||''),targetIds:targets.map(row=>String(row.id)),casterId:String(context.caster?.id||source.ownerToken?.id||source.ownerId||''),damage:num(context.damage),damageType:window.GRPGDamageTypesV202.normalize(context.damageType)||damageType202(context.weapon||context.ability||raw),attackBonus:num(context.attackBonus),defenseBonus:num(context.defenseBonus),attackRoll:context.attackRoll,defenseRoll:context.defenseRoll,attackTotal:context.attackTotal,defenseTotal:context.defenseTotal,attackMargin:context.attackMargin,hit:context.hit===true,critical:context.critical===true,toggled:context.toggled===true,position,thinker,inputs:context.inputs&&typeof context.inputs==='object'?context.inputs:{},targetRequests:context.targetRequests&&typeof context.targetRequests==='object'?context.targetRequests:{},weapon:{...compactEntity(context.weapon),instanceId:context.attacker&&context.weapon?equippedEntryV138(context.attacker,context.weaponSlot||context.weapon.id)?itemRuntimeStateV138(context.attacker,context.weapon,context.weaponSlot||equippedEntryV138(context.attacker,context.weapon.id).slot).id:'':''},ammo:compactEntity(context.ammo),ammoSpent:context.ammoSpent,weaponSlot:context.weaponSlot,ability:compactEntity(context.ability)}};
   }
   async function runLuaSource119(source,hook,context={},mode='execute'){
     await policy204(source);
@@ -3945,9 +3992,10 @@
       }else if(['heal_injury','heal_injury_points','add_injury_points','set_injury_points'].includes(kind)){
         const target=tokenById119(command.targetId);if(!target)throw Error('HealInjury: цель не найдена');if(window.GRPGCombatStateV291.cannotHeal(target)&&(kind.startsWith('heal_')||kind==='add_injury_points'&&command.amount<0||kind==='set_injury_points'&&command.amount<Trauma195.ensure(target).injuryPoints)){appendCombatLog105(runtime,`${target.name}: лечение травм запрещено действующим эффектом.`);continue;}const change=kind==='heal_injury'?Trauma195.treat(target,command.amount):kind==='heal_injury_points'?Trauma195.healPoints(target,command.amount):kind==='add_injury_points'?Trauma195.add(target,command.amount):Trauma195.setPoints(target,command.amount);syncTraumaProfile195(target);appendCombatLog105(runtime,`${context.sourceName||'Lua'}: травма ${target.name}, пункты ${change.beforePoints} → ${change.afterPoints}/10, степень ${change.before} → ${change.after}.`);
       }else if(kind==='move_to'){
-        const unit=tokenById119(command.unitId);if(!unit)throw Error('SetAbsOrigin: юнит не найден');const point={x:num(command.x),y:num(command.y)},before=centerOf(unit);if(point.x<0||point.y<0||point.x>scene.width||point.y>scene.height||command.checkCollision204!==false&&movementBlockedAt(scene,point.x,point.y,unit.id,hexMetrics107().tokenSize*.18))throw Error('SetAbsOrigin: точка заблокирована');const size=window.GRPGUnitSizeV184.info(unit.unitSize);if(!window.GRPGUnitSizeV184.inBounds(unit.unitSize,scene,point))throw Error('SetAbsOrigin: размер юнита выходит за карту');unit.x=point.x-(unit.footprintV184?size.ox:num(unit.w)/2);unit.y=point.y-(unit.footprintV184?size.oy:num(unit.h)/2);await positionEvents204(unit,before,command.movementKind204||'placement',state);
+        if(command.movementKind204==='forced'){await displaceUnit323(command,context,state);continue;}
+        const unit=tokenById119(command.unitId);if(!unit)throw Error('SetAbsOrigin: юнит не найден');const point={x:num(command.x),y:num(command.y)},before=centerOf(unit);if(point.x<0||point.y<0||point.x>scene.width||point.y>scene.height||command.checkCollision204!==false&&movementBlockedAt(scene,point.x,point.y,unit.id,hexMetrics107().tokenSize*.18))throw Error('SetAbsOrigin: точка заблокирована');const size=window.GRPGUnitSizeV184.info(unit.unitSize);if(!window.GRPGUnitSizeV184.inBounds(unit.unitSize,scene,point))throw Error('SetAbsOrigin: размер юнита выходит за карту');unit.x=point.x-(unit.footprintV184?size.ox:num(unit.w)/2);unit.y=point.y-(unit.footprintV184?size.oy:num(unit.h)/2);await positionEvents204(unit,before,command.movementKind204||'placement',state,context);
       }else if(kind==='move_between'){
-        const caster=tokenById119(command.casterId),attacker=tokenById119(command.attackerId),target=tokenById119(command.targetId);if(caster&&attacker&&target){const before204=centerOf(caster),point=hexEndpointAtRange109(scene,centerOf(target),centerOf(attacker),Math.max(0,num(command.distance,1)));fitTokenToHex107(caster,scene,nearestHexCenter107(scene,point));await positionEvents204(caster,before204,'placement',state);}
+        const caster=tokenById119(command.casterId),attacker=tokenById119(command.attackerId),target=tokenById119(command.targetId);if(caster&&attacker&&target){const before204=centerOf(caster),point=hexEndpointAtRange109(scene,centerOf(target),centerOf(attacker),Math.max(0,num(command.distance,1)));await routeMove312({unitId:caster.id,x:point.x,y:point.y,additional:true,budget:hexDistancePoints109(scene,before204,point),receipt312:command.receipt312},context,state);}
       }else if(kind==='create_cover321'){createCover321(command,context);
       }else if(kind==='create_thinker'){
         createThinker125(command,context);
@@ -4050,6 +4098,7 @@
       const actors=list(Combat.getRuntime()?.tokens).filter(actor=>!withdrawn194(actor)&&(!context.lifecycle204||actor.id===owner?.id));
       const sources=await prepareSources228(actors.flatMap(actor=>scriptSourcesForToken119(actor,hook==='OnShotFired'&&actor.id===context.attacker?.id?context.ammo:null).filter(source=>source.mode!=='reaction')));
       for(const source of sources){
+        if(context.areaSource323&&source.id===context.areaSource323.id&&source.kind===context.areaSource323.kind&&source.ownerToken.id===context.areaSource323.ownerId)continue;
         if(!handlesHook228(source,hook))continue;
         const owns=source.ownerToken.id===owner?.id;
         if(hook==='OnShotFired'&&['weapon','grenade'].includes(String(source.raw?.type||'').toLowerCase())&&(!owns||source.id!==context.weapon?.id))continue;
@@ -4063,7 +4112,7 @@
         const execution=await runInteractiveLuaHookV138(source,hook,{...context,caster:source.ownerToken,sourceName:source.name,scriptSource:source,damage:state.damage},state);
         if(execution.cancelled)throw Error('Ввод отменён');
       }
-      const runtime=Combat.getRuntime();for(const id of list(runtime?.thinkersV125).map(row=>row.id)){const thinker=runtime.thinkersV125.find(row=>row.id===id);if(!thinker||context.skipThinkers204||!list(thinker.events204).includes(hook))continue;const source=sourceForThinker125(thinker);if(source){const execution=await runInteractiveLuaHookV138(source,hook,{...thinkerContext125(thinker),...context,caster:source.ownerToken,thinker:thinkerContext125(thinker).thinker,scriptSource:source},state);if(execution.cancelled)throw Error('Ввод отменён');}}
+      const runtime=Combat.getRuntime();for(const id of list(runtime?.thinkersV125).map(row=>row.id)){const thinker=runtime.thinkersV125.find(row=>row.id===id);if(!thinker||context.skipThinkers204||context.onlyThinker323&&context.onlyThinker323!==thinker.id||!list(thinker.events204).includes(hook))continue;const source=sourceForThinker125(thinker);if(source){const execution=await runInteractiveLuaHookV138(source,hook,{...thinkerContext125(thinker),...context,caster:source.ownerToken,thinker:thinkerContext125(thinker).thinker,scriptSource:source},state);if(execution.cancelled)throw Error('Ввод отменён');}}
       await expire204(hook,owner,state);return state;
     }finally{dispatchDepth204--;}
   }
@@ -4080,6 +4129,7 @@
         .flatMap(actor=>scriptSourcesForToken119(actor).filter(source=>source.mode==='reaction')));
       for(const source of sources){
         const actor=source.ownerToken,id=actor.id;
+        if(context.areaSource323&&source.id===context.areaSource323.id&&source.kind===context.areaSource323.kind&&id===context.areaSource323.ownerId)continue;
         if(restriction312(actor,'no_reactions')||handled.has(id)||!handlesHook228(source,hook)||(!reactionAvailable195(actor)&&!scripted204(source)))continue;
         const result=await runLuaSource119(source,hook,{...context,caster:actor,damage:state.damage,readUnits},'check');
         if(result.hasHook&&result.eligible)candidates.push(source);
@@ -4105,14 +4155,40 @@
       if(name==='prone')await emit204(after[name]?'OnKnockedDown':'OnStandUp',unit,event,state);
     }
   }
-  async function positionEvents204(unit,before,kind,state={damage:0,effects:[]}){
-    const runtime=Combat.getRuntime(),after=centerOf(unit),context={caster:unit,attacker:unit,target:unit,targets:[unit],unit,movementKind204:kind,oldPosition204:before,newPosition204:after};
-    if(before.x===after.x&&before.y===after.y)return;
-    clearStance229(unit);
-    for(const actor of list(runtime?.tokens))expireAim229(actor);
-    await emit204('OnPositionChanged',unit,context,state);
-    if(kind!=='normal')await emit204('OnForcedMove',unit,context,state);
-    for(const id of list(runtime?.thinkersV125).map(row=>row.id)){const thinker=runtime.thinkersV125.find(row=>row.id===id);if(!thinker||thinker.visualOnly204)continue;const g=thinker.geometry204?{...thinker.geometry204,...thinkerPoint125(thinker,runtime)}:Lua204.geometry({...thinker,...thinkerPoint125(thinker,runtime)},hexStepDistance109()),was=Lua204.contains(g,before),now=Lua204.contains(g,after);if(was===now)continue;const hook=now?'OnUnitEnter':'OnUnitLeave';if(!list(thinker.events204).includes(hook))continue;const source=sourceForThinker125(thinker);if(source){const execution=await runInteractiveLuaHookV138(source,hook,{...thinkerContext125(thinker),...context,caster:source.ownerToken,thinker:thinkerContext125(thinker).thinker},state);if(execution.cancelled)throw Error('Ввод отменён');}}
+  function areaTransitions323(g,before,after,kind){
+    const start=Lua204.contains(g,before),finish=Lua204.contains(g,after);
+    // Placement/teleport does not cross the intervening terrain.
+    if(['placement','teleport'].includes(kind))return start===finish?[]:[finish?'OnUnitEnter':'OnUnitLeave'];
+    const dx=after.x-before.x,dy=after.y-before.y,cuts=[0,1];
+    const add=t=>{if(t>1e-8&&t<1-1e-8)cuts.push(t);};
+    if(g.shape==='circle'){
+      const x=before.x-g.x,y=before.y-g.y,a=dx*dx+dy*dy,b=2*(x*dx+y*dy),c=x*x+y*y-g.radius*g.radius,d=b*b-4*a*c;
+      if(a>0&&d<=1e-10&&!start&&!finish)return [];
+      if(a>0&&d>0){add((-b-Math.sqrt(d))/(2*a));add((-b+Math.sqrt(d))/(2*a));}
+    }else{
+      const points=Lua204.outline(g);
+      for(let i=0;i<points.length;i++){const a=points[i],b=points[(i+1)%points.length],ex=b.x-a.x,ey=b.y-a.y,den=dx*ey-dy*ex;if(Math.abs(den)<1e-10)continue;const t=((a.x-before.x)*ey-(a.y-before.y)*ex)/den,u=((a.x-before.x)*dy-(a.y-before.y)*dx)/den;if(u>=0&&u<=1)add(t);}
+    }
+    cuts.sort((a,b)=>a-b);let inside=start;const events=[];
+    for(let i=1;i<cuts.length;i++){if(cuts[i]-cuts[i-1]<1e-8)continue;const t=(cuts[i]+cuts[i-1])/2,next=Lua204.contains(g,{x:before.x+dx*t,y:before.y+dy*t});if(next!==inside){events.push(next?'OnUnitEnter':'OnUnitLeave');inside=next;}}
+    if(finish!==inside)events.push(finish?'OnUnitEnter':'OnUnitLeave');return events;
+  }
+  async function positionEvents204(unit,before,kind,state={damage:0,effects:[]},extra={}){
+    const runtime=Combat.getRuntime(),after=centerOf(unit),context={...extra,caster:unit,attacker:unit,target:unit,targets:[unit],unit,movementKind204:kind,oldPosition204:before,newPosition204:after};
+    if(dist(before,after)<.000001)return;
+    clearStance229(unit);for(const actor of list(runtime?.tokens))expireAim229(actor);
+    for(const id of list(runtime?.thinkersV125).map(row=>row.id)){
+      const thinker=runtime.thinkersV125.find(row=>row.id===id);if(!thinker||thinker.visualOnly204)continue;
+      const g=thinker.geometry204?{...thinker.geometry204,...thinkerPoint125(thinker,runtime)}:Lua204.geometry({...thinker,...thinkerPoint125(thinker,runtime)},hexStepDistance109());
+      for(const hook of areaTransitions323(g,before,after,kind)){
+        if(!runtime.thinkersV125.some(t=>t.id===id)||dist(centerOf(unit),after)>.001)break;
+        // Emit even when the area's own script has no handler: preparations and
+        // scene observers can independently watch the geometric transition.
+        await emitMovementEvent323(hook,unit,{...thinkerContext125(thinker),...context,onlyThinker323:id,areaSource323:{id:thinker.sourceId,kind:thinker.sourceKind,ownerId:thinker.casterId}},state);
+      }
+    }
+    await emitMovementEvent323('OnPositionChanged',unit,context,state);
+    if(['forced','dragged'].includes(kind))await emitMovementEvent323('OnForcedMove',unit,context,state);
   }
   async function performLuaStandardAttackV138(command={},parentContext={},parentState={}){
     const actor=tokenById119(command.attackerId),selected=actor&&weaponForSlotV138(actor,command.slot||command.weaponId);if(!selected?.item)throw Error('StandardAttack: оружие не найдено');
