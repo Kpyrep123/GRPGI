@@ -72,12 +72,12 @@
     session.mode=kind==='battle'?'combat':'standard';session.started=kind==='battle';
     session.pendingTurnStart193='';session.order=[];session.round=1;session.turnTokenId='';session.pausedBudget191=null;
     for(const actor of Object.values(session.participants)){
-      actor.initiativeBattle193='';
+      actor.initiativeBattle193='';if(actor.conditionsV138)actor.conditionsV138.cannotHeal=false;
       for(const key of budgets)actor[key]=key==='movedThisTurn'?0:['burstStateV122','droneCommandV129'].includes(key)?null:false;
       actor.aim229=null;actor.brace229=null;
       if(kind==='scene')actor.help229=null;
       actor.usage193={...(actor.usage193||{}),battle:{},...(kind==='scene'?{scene:{}}:{})};
-      actor.timedModifiersV122=rows(actor.timedModifiersV122).filter(m=>m.resetScope193!=='battle'&&(kind!=='scene'||m.resetScope193!=='scene'));
+      actor.timedModifiersV122=rows(actor.timedModifiersV122).filter(m=>m.resetScope193!=='battle'&&m.duration204?.scope!=='battle'&&(kind!=='scene'||m.resetScope193!=='scene'&&m.duration204?.scope!=='scene'));
     }
   }
   function order(session,runtime,resetTurn=false){

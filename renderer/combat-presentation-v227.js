@@ -8,14 +8,15 @@
    return `<${tag} ${interactive?`type="button" data-battle-unit226="${esc(token.id)}" aria-pressed="${token.id===selectedId}"`:''} class="battle-order-unit-v226 ${current?'is-current':''} ${token.id===selectedId?'is-selected':''}" ${current?'aria-current="step"':''} title="${esc(token.name)} · инициатива ${Number(token.initiative)||0}"><i>${index+1}</i><span class="battle-portrait-v226" aria-hidden="true">${token.image?`<img src="${esc(token.image)}" alt=""/>`:esc(String(token.name||'?').slice(0,2).toUpperCase())}</span><span><b>${esc(token.name)}</b><small>${current?'ХОДИТ СЕЙЧАС':'Инициатива '+(Number(token.initiative)||0)}</small>${token.playerId||showNpcHealth?`<span class="battle-health-v226"><i style="width:${Math.min(100,hp/max*100)}%"></i></span>`:''}</span></${tag}>`;
   }).join('');
  }
+ function zoom(value){const n=Number(value);return Number.isFinite(n)?Math.max(.45,n):1;}
  function camera(width,height,view={},vw,vh,wholeMap=false){
   const fit=Math.min(vw/width,vh/height);
   const sourceFit=Math.min(view.viewportWidth/width,view.viewportHeight/height);
   const scale=wholeMap||!(sourceFit>0)?fit:sourceFit*Math.min(vw/view.viewportWidth,vh/view.viewportHeight);
   const boardWidth=width*scale,boardHeight=height*scale;
   const ratio=view.boardWidth>0?boardWidth/view.boardWidth:1;
-  const zoom=wholeMap?1:Math.min(3.5,Math.max(.45,Number(view.zoom)||1));
-  return {boardWidth,boardHeight,zoom,panX:wholeMap?0:(Number(view.panX)||0)*ratio,panY:wholeMap?0:(Number(view.panY)||0)*ratio};
+  const cameraZoom=wholeMap?1:zoom(view.zoom??1);
+  return {boardWidth,boardHeight,zoom:cameraZoom,panX:wholeMap?0:(Number(view.panX)||0)*ratio,panY:wholeMap?0:(Number(view.panY)||0)*ratio};
  }
  function projectile(scene,start,target,hit){
   if(hit)return {...target};
@@ -56,6 +57,6 @@
    setTimeout(()=>node.remove(),shot.duration+100);
   }
  }
- const api={order,camera,projectile,paintShots};root.GRPGCombatPresentationV227=api;
+ const api={order,zoom,camera,projectile,paintShots};root.GRPGCombatPresentationV227=api;
  if(typeof module!=='undefined')module.exports=api;
 })(typeof window==='undefined'?globalThis:window);

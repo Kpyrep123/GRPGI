@@ -452,6 +452,7 @@ MODIFIER_PROPERTY_INTELLIGENCE_BONUS = 'intelligence'
 MODIFIER_PROPERTY_WILL_BONUS = 'will'
 MODIFIER_PROPERTY_GLORY_BONUS = 'glory'
 MODIFIER_PROPERTY_MAX_HEALTH_BONUS = 'max_hp'
+STATE_CANNOT_HEAL = 'cannotHeal'
 MODIFIER_PROPERTY_ARMOR_CLASS_BONUS = 'armor_class'
 MODIFIER_PROPERTY_DAMAGE_REDUCTION_BONUS = 'defense'
 MODIFIER_PROPERTY_INITIATIVE_BONUS = 'initiative_bonus'
@@ -476,13 +477,37 @@ function ApplyModifier(caster, target, spec)
     end
   end
   if tostring(spec.property or '') ~= '' then effects[#effects + 1] = ModifierEffect(spec.property, spec.value, spec.operation, spec.statRef) end
-  return __push({ kind = 'apply_modifier', sourceId = __id(caster), targetId = target:GetId(), modifierId = tostring(spec.id or spec.name or ''), name = tostring(spec.name or spec.id or 'Lua-модификатор'), duration = math.max(1, math.floor(__num(spec.duration, 1))), effects = effects, onTurnStartDamage = math.max(0, __num(spec.onTurnStartDamage)), onTurnStartHeal = math.max(0, __num(spec.onTurnStartHeal)), stacks204=math.max(1,math.floor(__num(spec.stacks,1))), data204=spec.data or {}, duration204=type(spec.duration)=='table' and spec.duration or nil })
+  return __push({ kind = 'apply_modifier', sourceId = __id(caster), targetId = target:GetId(), modifierId = tostring(spec.id or spec.name or ''), name = tostring(spec.name or spec.id or 'Lua-модификатор'), duration = math.max(1, math.floor(__num(spec.duration, 1))), effects = effects, states322={cannotHeal=type(spec.states)=='table' and spec.states.cannotHeal==true}, onTurnStartDamage = math.max(0, __num(spec.onTurnStartDamage)), onTurnStartHeal = math.max(0, __num(spec.onTurnStartHeal)), stacks204=math.max(1,math.floor(__num(spec.stacks,1))), data204=spec.data or {}, duration204=type(spec.duration)=='table' and spec.duration or nil })
 end
 function RemoveModifier(target, modifierId)
   target = __unit(target)
   if target == nil then error('RemoveModifier: цель не найдена') end
   return __push({ kind = 'remove_modifier', targetId = target:GetId(), modifierId = tostring(modifierId or '') })
 end
+-- Temporary health is a signed max-HP modifier, not an absorption pool.
+function TemporaryHealth(caster,target,amount,spec)
+  spec=type(spec)=='table' and spec or {}
+  spec.id=spec.id or ('temporary_health:'..tostring(__source:GetId()))
+  spec.name=spec.name or 'Временное максимальное здоровье'
+  spec.duration=spec.duration or {scope='battle'}
+  spec.effects=DeclareFunctions(ModifierEffect(MODIFIER_PROPERTY_MAX_HEALTH_BONUS,amount))
+  return ApplyModifier(caster,target,spec)
+end
+function State_cannotHeal(unit,enabled,spec)
+  spec=type(spec)=='table' and spec or {}
+  spec.id=spec.id or ('cannot_heal:'..tostring(__source:GetId()))
+  if enabled==false then return RemoveModifier(unit,spec.id) end
+  spec.name=spec.name or 'Лечение запрещено'
+  spec.duration=spec.duration or {scope='battle'}
+  spec.states={cannotHeal=true}
+  return ApplyModifier(__source:GetCaster(),unit,spec)
+end
+function Unit:CannotHeal()
+  if (self.__data.conditions or {}).cannotHeal then return true end
+  for _,m in ipairs(self.__data.modifierData204 or {}) do if (m.states322 or {}).cannotHeal then return true end end
+  return false
+end
+function Unit:CanHeal() return not self:CannotHeal() end
 function MoveTo(unit, position)
   unit = __unit(unit)
   if unit == nil or type(position) ~= 'table' then error('MoveTo ожидает юнита и Vector(x, y)') end
@@ -892,7 +917,7 @@ __push=function(row)
     elseif row.kind=='define_resource204' then d.resources204=d.resources204 or {};local initial=math.min(row.max,row.initial or row.max);local old=d.resources204[row.key];d.resources204[row.key]={max=row.max,value=old and math.min(old.value,row.max) or initial,reset=row.reset};if row.key=='reaction' then d.reactionAvailable=d.reactionEligible204~=false and d.resources204[row.key].value>0 end
     elseif row.kind=='spend_resource204' then local r=__resource204(u,row.key);if not r or __num(r.value)<row.amount then error('Недостаточно ресурса: '..row.key) end;r.value=r.value-row.amount
     elseif row.kind=='restore_resource204' then local r=__resource204(u,row.key);if not r then error('Ресурс не определён: '..row.key) end;r.value=math.min(r.max,row.amount and r.value+row.amount or r.max)
-    elseif row.kind=='apply_modifier' then d.modifierData204=d.modifierData204 or {};d.modifiers=d.modifiers or {};local replaced=false;for i,m in ipairs(d.modifierData204) do if m.id==row.modifierId then d.modifierData204[i]={id=row.modifierId,stacks204=row.stacks204,remainingTurns=row.duration,data204=row.data204};replaced=true end end;if not replaced then d.modifierData204[#d.modifierData204+1]={id=row.modifierId,stacks204=row.stacks204,remainingTurns=row.duration,data204=row.data204};d.modifiers[#d.modifiers+1]=row.modifierId end
+    elseif row.kind=='apply_modifier' then d.modifierData204=d.modifierData204 or {};d.modifiers=d.modifiers or {};local replaced=false;for i,m in ipairs(d.modifierData204) do if m.id==row.modifierId then d.modifierData204[i]={id=row.modifierId,stacks204=row.stacks204,remainingTurns=row.duration,data204=row.data204,states322=row.states322};replaced=true end end;if not replaced then d.modifierData204[#d.modifierData204+1]={id=row.modifierId,stacks204=row.stacks204,remainingTurns=row.duration,data204=row.data204,states322=row.states322};d.modifiers[#d.modifiers+1]=row.modifierId end
     elseif row.kind=='remove_modifier' then for i=#(d.modifierData204 or {}),1,-1 do if d.modifierData204[i].id==row.modifierId then table.remove(d.modifierData204,i) end end;for i=#(d.modifiers or {}),1,-1 do if d.modifiers[i]==row.modifierId then table.remove(d.modifiers,i) end end
     end
   end
