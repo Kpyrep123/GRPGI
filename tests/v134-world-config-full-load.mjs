@@ -64,6 +64,30 @@ for(const type of ['drone','turret']){
  const reopened=w.document.querySelector(`[data-for-item="${type}"]`);
  for(const [name,value] of Object.entries(expected)){const field=name==='rapidFireShots'?'rapidFireShotsV129':name;assert.equal(reopened.querySelector(`[name="${field}"]`).value,String(value),`${type}.${name} reopened`);}
 }
+// Requirements have duplicate names in hidden category panels. Save only the active panel.
+for(const type of ['weapon','shield','armor','implant']){
+ const id='requirements_'+type;
+ run(`Configurator.insertEntity('equipment',{id:${JSON.stringify(id)},type:${JSON.stringify(type)},name:'Requirement test'});`);
+ const renderRequirements=()=>run(`Configurator.selectedType='equipment';Configurator.equipmentCategoryV1052=${JSON.stringify(type)};Configurator.selectedId=${JSON.stringify(id)};Configurator.render()`);
+ renderRequirements();
+ const form=w.document.getElementById('config-editor-form');
+ form.querySelector('[name="type"]').value=type;
+ const block=form.querySelector(`[data-for-item="${type}"]`);
+ const expectedRequirements={strength:4,dexterity:2,endurance:3,intelligence:1,will:2,glory:1};
+ for(const [key,value] of Object.entries(expectedRequirements))block.querySelector(`[name="req_${key}"]`).value=String(value);
+ if(type!=='weapon')assert.equal(new w.FormData(form).get('req_strength'),'0','hidden weapon panel still has the old value');
+ w.currentForm=form;await run('Configurator.submit({preventDefault(){},currentTarget:window.currentForm})');
+ const saved=JSON.parse(fs.readFileSync(path.join(scratch,'world.json'),'utf8')).equipment.EQUIPMENT[id];
+ assert.deepEqual(saved.requirements,expectedRequirements,`${type} requirements persisted`);
+ await run('window.electronAPI.loadWorldData().then(result=>applyWorldData(result.world))');renderRequirements();
+ const reopened=w.document.querySelector(`[data-for-item="${type}"]`);
+ for(const [key,value] of Object.entries(expectedRequirements))assert.equal(reopened.querySelector(`[name="req_${key}"]`).value,String(value));
+ // Clearing a requirement must win over the stale nonzero value in hidden panels too.
+ reopened.querySelector('[name="req_strength"]').value='0';w.currentForm=w.document.getElementById('config-editor-form');
+ w.currentForm.querySelector('[name="type"]').value=type;
+ await run('Configurator.submit({preventDefault(){},currentTarget:window.currentForm})');
+ assert.equal(JSON.parse(fs.readFileSync(path.join(scratch,'world.json'),'utf8')).equipment.EQUIPMENT[id].requirements.strength,0);
+}
 for(const type of ['ammo','weapon']){
  run(`Configurator.insertEntity('equipment',{id:${JSON.stringify(type)},type:${JSON.stringify(type)},name:'Test ammo',ammoFamily:'old'});`);render('equipment',type);checkToolbar();
  const form=w.document.getElementById('config-editor-form');form.querySelector('[name=type]').value=type;const input=form.querySelector(`[data-v118-for-item="${type}"] [name="ammoFamily"]`);assert.ok(input);
