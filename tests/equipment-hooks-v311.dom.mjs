@@ -51,6 +51,10 @@ try {
  const token=()=>run('Combat.getRuntime().tokens[0]');
  const profile=()=>run("App.state.users.p");
  const copy=slot=>api.itemRuntimeStateV138(token(),run("Data.getItem(App.state.users.p.equipmentSlots['"+slot+"'])"),slot);
+ // An ordinary weapon without aberrations comes back from real Wasmoon as {}.
+ await api.refreshEquipment311({event:'EmptyAberrations'});
+ assert(Array.isArray(E.get(token(),'primaryWeapon').appliedAberrations));
+ assert.equal(w.GRPGStatsV113.weaponAttack(api.entityForToken(token()),'gun',{inCombat:true,weaponSlot:'primaryWeapon'}).damage,'4');
  const armor=copy('armor');armor.aberration252={effects:['armor-19-4','armor-18-4']};
  armor.attachments=[{itemId:'plate',modifiers:[{target:'defense',op:'add',value:1}]}];
  const gun=copy('primaryWeapon');gun.aberration252={effects:['weapon-2-2','weapon-56-1']};
@@ -113,6 +117,21 @@ try {
  setScript("function ModifyEquipmentEffectiveStat(self,p) if p.slot=='primaryWeapon' and p.stat=='damage' then return p.value*2 end end function BeforeAberrationApply(self,p) if p.effectId=='weapon-56-1' then return false end end");
  run("Combat.getRuntime().tokens.push(createPlayerCombatToken('q'))");
  const target=run('Combat.getRuntime().tokens[1]');target.x=token().x+1;target.y=token().y;
+ // All suppressed aberrations also produce an empty Lua table: do not resurrect them.
+ const originalEffects=gun.aberration252.effects;
+ gun.aberration252.effects=['weapon-1-1'];
+ setScript('function BeforeAberrationApply(self,p) return false end');await refresh();
+ assert.deepEqual(Array.from(E.get(token(),'primaryWeapon').appliedAberrations),[]);
+ assert.equal(attack().bonus,1,'suppressed hit aberration is not restored from the instance');
+ const emptyAttack=api.performLuaStandardAttackV138({attackerId:token().id,targetId:target.id,slot:'primaryWeapon'},{},{});
+ let emptyForm;
+ for(let index=0;index<500;index++){emptyForm=w.document.querySelector('.scene-lua-overlay-v119 form');if(emptyForm)break;await new Promise(resolve=>setTimeout(resolve,10));}
+ assert(emptyForm,'StandardAttack without applied aberrations opens its roll window');
+ emptyForm.elements.attackRoll.value='15';emptyForm.elements.defenseRoll.value='2';emptyForm.dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));
+ await emptyAttack;assert.equal(target.hpCurrent,15,'ordinary base damage and attachment apply once');
+ target.hpCurrent=20;
+ gun.aberration252.effects=originalEffects;
+ setScript("function ModifyEquipmentEffectiveStat(self,p) if p.slot=='primaryWeapon' and p.stat=='damage' then return p.value*2 end end function BeforeAberrationApply(self,p) if p.effectId=='weapon-56-1' then return false end end");
  const pending=api.performLuaStandardAttackV138({attackerId:token().id,targetId:target.id,slot:'primaryWeapon'},{},{});
  let form;
  for(let index=0;index<500;index++){form=w.document.querySelector('.scene-lua-overlay-v119 form');if(form)break;await new Promise(resolve=>setTimeout(resolve,10));}
