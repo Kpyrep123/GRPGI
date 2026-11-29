@@ -42,6 +42,7 @@ const checks = [
   ['tests/galagram-v159.cjs'],
   ['tests/galagram-v315.server.cjs'],
   ['tests/planning-v316.server.cjs'],
+  ['tests/planning-diagnostics-v329.cjs'],
   ['tests/planning-v316.dom.mjs'],
   ['tests/galagram-v315.dom.mjs'],
   ['tests/galagram-v315.worker.cjs'],
