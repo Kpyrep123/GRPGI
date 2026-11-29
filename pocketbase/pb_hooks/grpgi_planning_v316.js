@@ -17,7 +17,7 @@ function bootstrap(e){e.next();for(const sql of [
  ])q(e.app,sql).execute();}
 function parse(r,k){try{return JSON.parse(r.getString(k)||'{}');}catch{return {};}}
 // Optional per-request diagnostics. Nested timings overlap; do not sum them.
-function timed329(trace,key,fn){if(!trace)return fn();const start=Date.now();try{return fn();}finally{trace[key]=Math.max(0,Date.now()-start);}}
+function timed329(trace,key,fn){if(!trace)return fn();const start=Date.now();try{return fn();}catch(error){if(!trace.failedStage)trace.failedStage=key;throw error;}finally{trace[key]=Math.max(0,Date.now()-start);}}
 function logState329(trace,start,failed){
  trace.handlerMs=Math.max(0,Date.now()-start);trace.failed=failed;
  let enabled=false;try{enabled=$os.getenv('GRPGI_PLANNING_TIMINGS')==='1';}catch{}
@@ -30,7 +30,7 @@ function taskMap(a,storage,trace){
  return Object.fromEntries((Array.isArray(section.TASK_LIST)?section.TASK_LIST:Object.values(section.TASKS||{})).filter(t=>t?.id).map(t=>[t.id,t]));
 }
 function compactPlayers330(a,storage){
- const rows=all(a,"SELECT playerId,json_extract(playerJson,'$.displayName') AS displayName,json_extract(playerJson,'$.name') AS name,json_extract(playerJson,'$.role') AS role,json_extract(playerJson,'$.eraId') AS eraId,json_extract(playerJson,'$.campaignIds') AS campaignIds,json_extract(playerJson,'$.approvalStatus') AS approvalStatus,json_extract(playerJson,'$.__deleted') AS removed FROM campaign_players WHERE campaignId={:storage} AND COALESCE(deletedAt,'')=''",{storage},{playerId:'',displayName:'',name:'',role:'',eraId:'',campaignIds:'',approvalStatus:'',removed:false});
+ const rows=all(a,"SELECT playerId,COALESCE(json_extract(playerJson,'$.displayName'),'') AS displayName,COALESCE(json_extract(playerJson,'$.name'),'') AS name,COALESCE(json_extract(playerJson,'$.role'),'') AS role,COALESCE(json_extract(playerJson,'$.eraId'),'') AS eraId,COALESCE(json_extract(playerJson,'$.campaignIds'),'[]') AS campaignIds,COALESCE(json_extract(playerJson,'$.approvalStatus'),'') AS approvalStatus,COALESCE(json_extract(playerJson,'$.__deleted'),0) AS removed FROM campaign_players WHERE campaignId={:storage} AND COALESCE(deletedAt,'')=''",{storage},{playerId:'',displayName:'',name:'',role:'',eraId:'',campaignIds:'',approvalStatus:'',removed:false});
  return rows.map(r=>({id:r.playerId,displayName:r.displayName||'',name:r.name||'',role:r.role||'',eraId:r.eraId||'',campaignIds:JSON.parse(r.campaignIds||'[]'),approvalStatus:r.approvalStatus||'',__deleted:!!r.removed}));
 }
 function context(a,u,logical,trace,compact=false){const storage=u.getString('campaignId'),actor=u.getString('playerId'),dm=u.getBool('dm');
@@ -135,7 +135,7 @@ function projectDeadline330(s,now){
  return next;
 }
 function state(e){
- const started=Date.now(),trace={schema:330,requestId:$security.randomString(12),readOnly:true};let failed=true;
+ const started=Date.now(),trace={schema:332,requestId:$security.randomString(12),readOnly:true};let failed=true;
  try{
   const u=timed329(trace,'authMs',()=>auth.actor(e)),storage=u.getString('campaignId'),logical=String(e.requestInfo().query?.logicalCampaign||storage),a=e.app;let result;
   // SELECTs use PocketBase's reader pool. Never reserve the writer just to read.
