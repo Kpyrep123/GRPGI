@@ -97,7 +97,7 @@ function session(e) {
 function grantCredits(e) {
   var data=e.requestInfo().body||{},admin=gm(e,String(data.campaignId||""));
   var amount=Number((data.creditGrantV138||{}).amount),operation=String(data.operationId||"");
-  if(!Number.isSafeInteger(amount)||amount<=0||!operation||operation.length>100)throw new BadRequestError("Укажите положительное целое количество денег и идентификатор операции");
+  if(!Number.isSafeInteger(amount)||amount===0||!operation||operation.length>100)throw new BadRequestError("Укажите ненулевую целую сумму и идентификатор операции");
   var result;
   e.app.runInTransaction(function(app){
     var rows=app.findRecordsByFilter("campaign_players","campaignId={:campaign} && playerId={:player}","",1,0,{campaign:String(data.campaignId),player:String(data.playerId)});
@@ -108,6 +108,7 @@ function grantCredits(e) {
     if(!receipts[operation]){
       var balance=Number(profile.credits||0)+amount;
       if(!isFinite(balance)||Math.abs(balance)>Number.MAX_SAFE_INTEGER)throw new BadRequestError("Превышен допустимый баланс");
+      if(balance<0)throw new BadRequestError("Недостаточно денег для списания");
       profile.credits=balance;receipts[operation]={amount:amount,at:new Date().toISOString(),by:admin.getString("playerId")};profile.__creditReceiptsV138=receipts;
       row.set("playerJson",clean(profile));row.set("version",row.getFloat("version")+1);row.set("updatedBy","credit-grant-v213");row.set("clientUpdatedAt",new Date().toISOString());app.save(row);
     }

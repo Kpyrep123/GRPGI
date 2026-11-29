@@ -34,6 +34,25 @@ run('PlayerSync.shouldIsolateUsersFromSnapshot=()=>true;App.state.users.p.credit
 w.electronAPI.patchPlayer=async request=>{requests.push(structuredClone(request));if(!committed)committed=true;if(lost)throw new Error('lost response');return{ok:true,status:'replayed',row:{playerId:'p',player:{...w.App.state.users.p,credits:115}}};};
 result=await w.GRPGCombatAPIv138.grantCredits('p',5,{reason:'remote'});assert.equal(result.ok,false);lost=false;result=await w.GRPGCombatAPIv138.grantCredits('p',5,{reason:'remote'});assert.equal(result.ok,true);assert.equal(new Set(requests.map(row=>row.operationId)).size,1);assert.equal(run('App.state.users.p.credits'),115);
 console.log('PASS lost remote response reuses operation id and reconciles one grant');
-assert.deepEqual(JSON.parse(run('JSON.stringify(normalizePlayerProfileV2({id:"p",itemStateV138:{shield:{durabilityMax:5,durability:0,chargesMax:2,charges:1,broken:true}}}).itemStateV138.shield)')),{itemId:'shield',slot:'',durabilityMax:5,durability:0,chargesMax:2,charges:1,broken:true,pendingWear197:0});
+// Signed adjustments retain the same receipt/retry behavior as positive grants.
+run('PlayerSync.shouldIsolateUsersFromSnapshot=()=>false;App.state.users.p.credits=100');
+let debitSaves=0;w.Persistence.save=async()=>{if(++debitSaves===1)throw Error('disk unavailable');return{ok:true};};
+result=await w.GRPGCombatAPIv138.grantCredits('p',-30);assert.equal(result.status,'local-save-failed');assert.equal(w.App.state.users.p.credits,70);
+result=await w.GRPGCombatAPIv138.grantCredits('p',-30);assert.equal(result.ok,true);assert.equal(w.App.state.users.p.credits,70);
+for(const value of [0,0.5,NaN,Infinity,Number.MAX_SAFE_INTEGER+1])assert.equal((await w.GRPGCombatAPIv138.grantCredits('p',value)).status,'invalid');
+assert.equal((await w.GRPGCombatAPIv138.grantCredits('p',-71)).status,'rejected');assert.equal(w.App.state.users.p.credits,70);
+// Exercise the actual World Config button with a negative amount.
+w.document.getElementById('root').innerHTML=run('Configurator.renderPlayerEditor(App.state.users.p)');
+const amountInput=w.document.querySelector('[data-credit-amount-v138]');assert.equal(amountInput.hasAttribute('min'),false);amountInput.value='-20';
+const creditButton=w.document.querySelector('[data-credit-grant-v138]');creditButton.click();
+for(let n=0;n<100&&creditButton.disabled;n++)await new Promise(resolve=>setTimeout(resolve,5));
+assert.equal(w.App.state.users.p.credits,50);assert.equal(w.document.querySelector('[name=credits]').value,'50');assert.equal(amountInput.value,'');
+run('PlayerSync.shouldIsolateUsersFromSnapshot=()=>true');requests=[];lost=true;
+w.electronAPI.patchPlayer=async request=>{requests.push(structuredClone(request));if(lost)throw Error('lost response');return{ok:true,row:{playerId:'p',player:{...w.App.state.users.p,credits:40}}};};
+assert.equal((await w.GRPGCombatAPIv138.grantCredits('p',-10)).ok,false);lost=false;
+assert.equal((await w.GRPGCombatAPIv138.grantCredits('p',-10)).ok,true);assert.equal(w.App.state.users.p.credits,40);
+assert.equal(new Set(requests.map(row=>row.operationId)).size,1);assert(requests.every(row=>row.creditGrantV138.amount===-10));
+console.log('PASS signed local/remote adjustments, lost-response retry, insufficient funds and actual World Config click');
+assert.deepEqual(JSON.parse(run('JSON.stringify(normalizePlayerProfileV2({id:"p",itemStateV138:{shield:{durabilityMax:5,durability:0,chargesMax:2,charges:1,broken:true}}}).itemStateV138.shield)')),{id:'',itemId:'shield',slot:'',durabilityMax:5,durability:0,chargesMax:2,charges:1,broken:true,pendingWear197:0});
 console.log('ALL V138 UI MONEY/ITEM CHECKS PASSED');
 await w.happyDOM.abort();
