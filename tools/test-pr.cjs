@@ -3,6 +3,9 @@ const path = require('node:path');
 
 const root = path.join(__dirname, '..');
 const checks = [
+  ['tests/combat-lua-pool-v331.cjs'],
+  ['tests/combat-lua-main-v331.cjs'],
+  ['tests/combat-turn-v331.dom.mjs'],
   ['tests/v135-player-sync-client.mjs'],
   ['tests/v138-ui-money-items.mjs'],
   ['tests/credit-adjustment-v326.cjs'],

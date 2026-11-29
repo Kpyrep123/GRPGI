@@ -1,5 +1,7 @@
 const { parentPort } = require('worker_threads');
 const { LuaFactory } = require('wasmoon');
+let factory331;
+let sequence331=Promise.resolve();
 
 const SUPPORTED_HOOKS = Object.freeze([
   'ModifyCalculatedStat','BeforeMoveStep','AfterArmor','AfterShieldBlock','OnRollFinalized','OnPreparedAction','OnDeviceCommandFinished',
@@ -1051,8 +1053,8 @@ async function run(payload = {}) {
   if (script.length > 80000) throw new Error('Lua-скрипт превышает лимит 80 000 символов');
   if (hook && !SUPPORTED_HOOKS.includes(hook)) throw new Error(`Неподдерживаемый hook: ${hook}`);
 
-  const factory = new LuaFactory();
-  const lua = await factory.createEngine();
+  factory331 ||= new LuaFactory();
+  const lua = await factory331.createEngine().catch(error=>{factory331=null;throw error;});
   try {
     const prelude = PRELUDE.replace('__INPUT_PLACEHOLDER__', toLuaLiteral(payload.input || {}));
     await lua.doString(prelude);
@@ -1130,7 +1132,7 @@ async function run(payload = {}) {
 }
 
 parentPort.on('message', payload => {
-  run(payload).then(result => parentPort.postMessage({ ok: true, result })).catch(error => {
+  sequence331=sequence331.catch(()=>{}).then(()=>run(payload)).then(result => parentPort.postMessage({ ok: true, result })).catch(error => {
     parentPort.postMessage({ ok: false, message: String(error?.message || error), stack: String(error?.stack || '') });
   });
 });

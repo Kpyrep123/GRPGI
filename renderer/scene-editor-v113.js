@@ -4,6 +4,13 @@
   if (window.__grpgSceneEditorV109 || typeof Combat === 'undefined') return;
   window.__grpgSceneEditorV109 = true;
 
+  let turnTiming331=null;
+  function timedSync331(key,fn){const trace=turnTiming331;if(!trace)return fn();const start=performance.now();try{return fn();}finally{trace[key]=(trace[key]||0)+performance.now()-start;}}
+  async function timedTurn331(key,fn){const trace=turnTiming331;if(!trace)return fn();const start=performance.now();try{return await fn();}finally{trace[key]=(trace[key]||0)+performance.now()-start;}}
+  async function callLua331(payload){
+    const trace=turnTiming331;if(trace){trace.luaCalls++;const mode=payload.mode||'execute';trace.luaModes[mode]=(trace.luaModes[mode]||0)+1;}
+    return timedTurn331('luaMs',()=>window.electronAPI?.runCombatLuaHook?.(payload));
+  }
   const LOCAL_KEY = 'grpg-scene-editor-local-v2';
   const SAVE_DELAY = 120;
   const PATH_STEP = 0.5;
@@ -285,7 +292,8 @@
     }
     recovery194=record;
   }
-  async function writeOperation194(record, revision){
+  async function writeOperation194(record,revision){return timedTurn331('journalMs',()=>writeOperationBase331(record,revision));}
+  async function writeOperationBase331(record, revision){
     journal194().active=record;
     const payload=revision
       ? {...revision,operations194:clone(journal194())}
@@ -318,8 +326,10 @@
     if(operation194){if(nested)return fn();Toast.show('Предыдущее действие ещё выполняется','info');return;}
     recoverOperation194();
     if(recovery194){Toast.show('Сначала повторите сохранение предыдущего результата','info');return;}
+    const started331=performance.now();
     const before=snapshot194(),record={id:makeId('operation'),label,status:'prepared',stage:'Проверка и ввод',startedAt:new Date().toISOString(),profiles:{},profileSaved:false};
     const op=operation194={record,startProfiles:before.profiles,boundary:before,confirmed:false,applied:false,error:'',allowWrite:false,persistenceFailed:false,lastDurable:null,pendingPayload:null};
+    const trace331=label==='Следующий ход'?{started:started331,snapshotMs:performance.now()-started331,luaCalls:0,luaModes:{},modalWaitMs:0}:null;if(trace331)turnTiming331=trace331;
     const endStatus=window.GRPGDmProcessStatus?.begin('Бой · '+label);
     clearTimeout(local.saveTimer);local.saveTimer=0;
     try{
@@ -339,7 +349,8 @@
       Toast.show(op.error,'err');
     }finally{
       endStatus?.();
-      operation194=null;updateOperation191();if(UI.activeModuleId==='combat')Combat.render();
+      operation194=null;updateOperation191();if(UI.activeModuleId==='combat')timedSync331('renderMs',()=>Combat.render());
+      if(trace331){trace331.elapsedMs=performance.now()-trace331.started;delete trace331.started;const report=Object.fromEntries(Object.entries(trace331).map(([key,value])=>[key,typeof value==='number'?Math.round(value*100)/100:value]));report.failed=!!op.error||op.persistenceFailed;Debug.log('COMBAT_TURN_TIMING',report);turnTiming331=null;}
       if(navigation194&&!recovery194){const next=navigation194;navigation194=null;queueMicrotask(next);}
     }
   }
@@ -908,12 +919,12 @@
         current=this.getCurrentTurnToken?.();
       }
       if(current)Combat.selectedObject={kind:'token',id:current.id};
-      this.render();flushLuaEffects119(effects);
-      await checkpointCombat120('Сцена: переход хода и Lua',true);
+      timedSync331('renderMs',()=>this.render());flushLuaEffects119(effects);
+      await timedTurn331('checkpointMs',()=>checkpointCombat120('Сцена: переход хода и Lua',true));
     }catch(error){
       operationFailure194(error);console.error('SCENE_NEXT_TURN_V120_FAILED',error);
       Toast.show(`Ход изменён, но контрольное сохранение не выполнено: ${error?.message||error}`,'err');
-    }finally{local.lua119.busy=false;updateOperation191();if(UI.activeModuleId==='combat')Combat.render();}
+    }finally{local.lua119.busy=false;updateOperation191();if(UI.activeModuleId==='combat')timedSync331('renderMs',()=>Combat.render());}
   };
 
   // v1.0.109: preserve token object identity. Legacy ensureCombatRuntime() re-normalized by replacing
@@ -2463,7 +2474,7 @@
   async function resolvedAbilityMetadata125(source,skill,token){
     const meta=abilityMetadata125(skill),context={caster:token,attacker:token,target:null,targets:[],ability:skill,sourceName:source?.name||skill?.name,inputs:{}};
     if(!source)return meta;
-    const probe=await window.electronAPI?.runCombatLuaHook?.({mode:'metadata',hook:'',script:source.script,input:luaInput119(source,{...context,event:'AbilityMetadata'})});if(!probe?.ok)throw new Error(`${source.name}: ${probe?.message||'ошибка Lua'}`);const values=probe.metadata||{};
+    const probe=await callLua331({mode:'metadata',hook:'',script:source.script,input:luaInput119(source,{...context,event:'AbilityMetadata'})});if(!probe?.ok)throw new Error(`${source.name}: ${probe?.message||'ошибка Lua'}`);const values=probe.metadata||{};
     if(values.GetBehavior!=null)meta.behavior=normalizeAbilityBehavior125(values.GetBehavior);
     if(values.GetCastRange!=null)meta.castRange=Math.max(0,num(values.GetCastRange,meta.castRange));
     if(values.GetAOERadius!=null)meta.areaRadius=Math.max(0,num(values.GetAOERadius,meta.areaRadius));
@@ -3197,7 +3208,8 @@
     if(!PlayerSync?.pushPlayerPatch)return{ok:true,status:'local-only'};
     return PlayerSync.pushPlayerPatch(playerId,patch,{notice:null,rerender:false,writeLocalMirrors:false});
   }
-  async function persistCombatProfiles105(reason='Сцена: боевое действие',options={}){
+  async function persistCombatProfiles105(...args){return timedTurn331('profilesMs',()=>persistCombatProfilesBase331(...args));}
+  async function persistCombatProfilesBase331(reason='Сцена: боевое действие',options={}){
     local.stability.dirtyProfiles=true;
     clearTimeout(local.stability.localPersistTimer);local.stability.localPersistTimer=0;
     const save=async()=>{
@@ -3282,10 +3294,11 @@
   function combatModalBase225({title='',subtitle='',body='',confirm='ПОДТВЕРДИТЬ',decline='ОТКЛОНИТЬ',read=null,validate=null,setup=null}={}){
     if(navigation194&&UI.activeModuleId!=='combat')return Promise.resolve(null);
     closeCombatModal119(null);
+    const trace331=turnTiming331,modalStarted331=performance.now();
     return new Promise(resolve=>{
       const overlay=document.createElement('div');overlay.className='scene-lua-overlay-v119';
       overlay.innerHTML=`<form class="scene-lua-modal-v119"><header><span class="tiny-label">БОЕВАЯ СЦЕНА · РЕШЕНИЕ ДМА</span><h3>${html(title)}</h3>${subtitle?`<p>${html(subtitle)}</p>`:''}</header><div class="scene-lua-modal-body-v119">${body}</div><footer>${decline?`<button class="ghost" type="button" data-lua-decline-v119>${html(decline)}</button>`:''}${confirm?`<button class="primary" type="submit">${html(confirm)}</button>`:''}</footer></form>`;
-      let completed=false;overlay.__finishV119=value=>{if(completed)return;completed=true;resolve(value);};
+      let completed=false;overlay.__finishV119=value=>{if(completed)return;completed=true;if(trace331)trace331.modalWaitMs+=performance.now()-modalStarted331;resolve(value);};
       overlay.querySelector('[data-lua-decline-v119]')?.addEventListener('click',()=>closeCombatModal119(null));
       overlay.querySelector('form')?.addEventListener('submit',event=>{event.preventDefault();if(!confirm)return;const form=event.currentTarget;const value=typeof read==='function'?read(form):true;const problem=typeof validate==='function'?validate(value,form):'';if(problem){const note=form.querySelector('[data-lua-modal-error-v119]');if(note)note.textContent=String(problem);else Toast.show(String(problem),'info');return;}closeCombatModal119(value);});
       // The scene renderer replaces #mod-combat. Keeping the decision window under body
@@ -3413,7 +3426,7 @@
     let pending=policyCache204.get(key);
     if(!pending){
       pending=(async()=>{
-        const response=await window.electronAPI?.runCombatLuaHook?.({
+        const response=await callLua331({
           mode:/\bGet(?:CostMode|EventScope)\b/.test(key)?'metadata':'validate',
           script:key,input:{source:{id:source.id,kind:source.kind,ownerId:source.ownerToken?.id},units:[],params:{}}
         });
@@ -3484,7 +3497,7 @@
     input.params={event:'EquipmentCalculation',attackerId:input.params.attackerId,targetId:input.params.targetId,damageType:input.params.damageType,weapon:input.params.weapon,weaponSlot:input.params.weaponSlot};
     const signature=JSON.stringify({input,equipmentSources});
     if(signature===equipmentSignature311&&input.equipmentItems311.every(row=>window.GRPGEquipmentStatsV311.get(tokens.find(token=>String(token.id)===row.unitId),row.slot)))return;
-    const result=await window.electronAPI?.runCombatLuaHook?.({mode:'equipment',input,equipmentSources});
+    const result=await callLua331({mode:'equipment',input,equipmentSources});
     if(!result?.ok)throw Error('Расчёт снаряжения Lua: '+(result?.message||'worker недоступен'));
     // Commit atomically, after all hooks have succeeded. WeakMap data is never serialized.
     for(const token of tokens)window.GRPGEquipmentStatsV311.set(token,list(result.equipment).filter(row=>row.unitId===String(token.id)));
@@ -3789,7 +3802,8 @@
     }
     return rows;
   }
-  function luaInput119(source,context={},readUnits){
+  function luaInput119(...args){return timedSync331('snapshotMs',()=>luaInputBase331(...args));}
+  function luaInputBase331(source,context={},readUnits){
     const runtime=Combat.getRuntime(),scene=Combat.getScene(),targets=list(context.targets).filter(Boolean);
     const compactEntity=value=>value?{id:String(value.id||''),name:String(value.name||''),type:String(value.type||''),weaponCategory:String(value.weaponCategory||''),damageType:damageType202(value),damage:String(value.damage||''),damageBonus:num(value.damageBonus),hitBonus:num(value.hitBonus),range:num(value.range),behavior:normalizeAbilityBehavior125(value.abilityBehavior||value.behavior),castRange:num(value.castRange),areaRadius:num(value.areaRadius??value.aoeRadius),thinkerDuration:num(value.thinkerDuration??value.durationRounds),thinkerInterval:num(value.thinkerInterval??value.intervalRounds,1),tags:list(value.tags).map(String)}:{};
     const raw=source.raw||{},position=context.position&&typeof context.position==='object'?{x:num(context.position.x),y:num(context.position.y)}:null,thinker=context.thinker&&typeof context.thinker==='object'?clone(context.thinker):null;
@@ -3801,7 +3815,7 @@
     const supplied={...context,geometry204:{...(context.geometry204||{})}};
     const input=luaInput119(source,{...supplied,event:hook},context.readUnits);
     for(let pass=0;pass<32;pass++){
-      const result=await window.electronAPI?.runCombatLuaHook?.({mode,hook,script:source.script,input});
+      const result=await callLua331({mode,hook,script:source.script,input});
       if(!result?.ok)throw new Error(`${source.name}: ${result?.message||'ошибка Lua'}`);
       const queries=list(result.commands).filter(row=>row.kind==='query_geometry204'&&!Object.hasOwn(supplied.geometry204,row.key));if(!queries.length)return result;
       for(const row of queries)supplied.geometry204[row.key]=geometryQuery204(row);
@@ -4145,7 +4159,8 @@
   }
   async function lifecycle204(hook,state={damage:0,effects:[]}){if(['OnBattleStart','OnSceneStart'].includes(hook))await expire204(hook,Combat.getCurrentTurnToken(),state);const actors=list(Combat.getRuntime()?.tokens).filter(row=>!withdrawn194(row));for(const [index,actor] of actors.entries())await runAutomaticHooks119(actor,hook,{unit:actor,lifecycle204:true,skipThinkers204:index>0},state);if(actors[0])await chooseReaction119(hook,{unit:actors[0]},state);flushLuaEffects119(state);}
   async function expire204(hook,actor,state){const runtime=Combat.getRuntime(),ctx=epochContext204(actor);const expired=duration=>{if(!duration)return false;const phase=hook.endsWith('Start')?'start':'end';if(duration.scope==='manual')return false;if(duration.scope==='scene')return duration.createdScene!==ctx.sceneId;if(duration.scope==='battle')return duration.createdBattle!==ctx.battleId;if(duration.phase!==phase)return false;if(duration.scope==='turn'&&(!['OnTurnStart','OnTurnEnd'].includes(hook)||duration.unitId!==String(actor?.id)))return false;if(duration.scope==='round'&&!['OnRoundStart','OnRoundEnd'].includes(hook))return false;const stamp=hook+':'+Lua204.epoch(duration.scope,ctx);if(duration.last204===stamp)return false;duration.last204=stamp;duration.remaining--;return duration.remaining<=0;};for(const unit of list(runtime?.tokens)){const before=list(unit.timedModifiersV122).length;unit.timedModifiersV122=list(unit.timedModifiersV122).filter(row=>!expired(row.duration204));if(unit.timedModifiersV122.length!==before){refreshRuntimeSources122(Combat.getSceneIdForView?.());updatePlayerHp105(unit);}}for(const thinker of [...list(runtime?.thinkersV125)])if(expired(thinker.duration204)){runtime.thinkersV125=runtime.thinkersV125.filter(row=>row.id!==thinker.id);const source=sourceForThinker125(thinker);if(source)await runInteractiveLuaHookV138(source,'OnThinkerDestroyed',{...thinkerContext125(thinker),reason204:'expired',scriptSource:source},state);}}
-  async function emit204(hook,actor,context={},state={damage:0,effects:[]}){if(hook==='OnTurnEnd')await finishWeaponAction312(actor,context);if(eventStack204.length>=12)throw Error('Lua: превышена глубина событий');const event={...context,unit:context.unit||actor,eventId204:context.eventId204||makeId('event'),parentEventId204:context.parentEventId204||eventStack204.at(-1)||''};eventStack204.push(event.eventId204);try{await runAutomaticHooks119(actor,hook,event,state);await chooseReaction119(hook,event,state);await triggerPrepared312(hook,event,state);return state;}finally{eventStack204.pop();}}
+  async function emit204(hook,...args){return timedTurn331(hook+'Ms',()=>emitBase331(hook,...args));}
+  async function emitBase331(hook,actor,context={},state={damage:0,effects:[]}){if(hook==='OnTurnEnd')await finishWeaponAction312(actor,context);if(eventStack204.length>=12)throw Error('Lua: превышена глубина событий');const event={...context,unit:context.unit||actor,eventId204:context.eventId204||makeId('event'),parentEventId204:context.parentEventId204||eventStack204.at(-1)||''};eventStack204.push(event.eventId204);try{await runAutomaticHooks119(actor,hook,event,state);await chooseReaction119(hook,event,state);await triggerPrepared312(hook,event,state);return state;}finally{eventStack204.pop();}}
   async function conditionEvents225(unit,before,context={},state={damage:0,effects:[]}){
     const after=clone(conditionStateV138(unit));
     for(const name of CONDITION_NAMES_V138){
