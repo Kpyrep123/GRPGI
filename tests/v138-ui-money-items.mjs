@@ -53,6 +53,15 @@ assert.equal((await w.GRPGCombatAPIv138.grantCredits('p',-10)).ok,false);lost=fa
 assert.equal((await w.GRPGCombatAPIv138.grantCredits('p',-10)).ok,true);assert.equal(w.App.state.users.p.credits,40);
 assert.equal(new Set(requests.map(row=>row.operationId)).size,1);assert(requests.every(row=>row.creditGrantV138.amount===-10));
 console.log('PASS signed local/remote adjustments, lost-response retry, insufficient funds and actual World Config click');
+// Refresh only credits: unrelated drafts and a currently edited amount survive.
+w.document.getElementById('root').innerHTML=run('Configurator.renderPlayerEditor(App.state.users.p)');
+const liveCredit=w.document.querySelector('[data-credit-balance-v327]');
+const note=w.document.createElement('textarea');note.value='unsaved note';liveCredit.closest('form').append(note);
+w.App.state.users.p.credits=30;w.GRPGFeaturePackV138.refreshBalance327('p');assert.equal(liveCredit.value,'30');assert.equal(note.value,'unsaved note');
+liveCredit.value='70';w.App.state.users.p.credits=20;w.GRPGFeaturePackV138.refreshBalance327('p');assert.equal(liveCredit.value,'70');
+assert(w.document.querySelector('[data-credit-current-v327]').textContent.includes('20'));
+assert.equal(note.value,'unsaved note');
+console.log('PASS live credits refresh without replacing unrelated or edited fields');
 assert.deepEqual(JSON.parse(run('JSON.stringify(normalizePlayerProfileV2({id:"p",itemStateV138:{shield:{durabilityMax:5,durability:0,chargesMax:2,charges:1,broken:true}}}).itemStateV138.shield)')),{id:'',itemId:'shield',slot:'',durabilityMax:5,durability:0,chargesMax:2,charges:1,broken:true,pendingWear197:0});
 console.log('ALL V138 UI MONEY/ITEM CHECKS PASSED');
 await w.happyDOM.abort();
