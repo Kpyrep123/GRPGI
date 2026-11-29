@@ -55,8 +55,14 @@ w.electronAPI.patchPlayer=async request=>{
  await pause(12);
  try{
   let next;
+  if(request.creditGrantV138){
+   const receipt=server.player.__creditReceiptsV138?.[request.operationId];
+   next=clone(server.player);
+   if(!receipt){next.credits+=request.creditGrantV138.amount;next.__creditReceiptsV138={...(next.__creditReceiptsV138||{}),[request.operationId]:{amount:request.creditGrantV138.amount}};}
+  }else{
   try{next=w.GRPGPlayerSyncCoreV135.mergePatch(request.basePlayer,request.player,server.player);}
   catch(error){return{ok:false,status:'conflict',remote:clone(server),message:error.message};}
+  }
   next.__syncReceiptsV135={...(next.__syncReceiptsV135||{}),[request.operationId]:{at:Date.now()}};
   server={...server,version:server.version+1,player:clone(next)};
   const accepted=clone(server);incoming(accepted);
@@ -152,6 +158,52 @@ try{
  assert.equal(server.player.credits,9800);
  assert.equal(run('App.state.users.p.credits'),9800);
  console.log('PASS desktop: real World Config save retains intent across disk and network delays');
+
+ // Real open WC form: grant → poll/purchase → full save must not restore old money.
+ run("App.currentUserId='gm';App.state.users.gm={id:'gm',role:'gm'};PLAYER_TEMPLATES.gm=deep(App.state.users.gm);UI.activeModuleId='config';Sync.config.campaignId='test'");
+ const openCredits=()=>{run("Configurator.selectedType='players';Configurator.selectedId='p';Configurator.render()");return w.document.getElementById('config-editor-form');};
+ const saveForm=async form=>{w.creditForm327=form;return run("Configurator.submit({preventDefault(){},stopImmediatePropagation(){},currentTarget:window.creditForm327})");};
+ let creditForm=openCredits();let creditInput=creditForm.querySelector('[data-credit-balance-v327]');assert(creditInput);
+ creditForm.querySelector('[name=notes]').value='unsaved credit note';
+ const oldBalance=server.player.credits;
+ await w.GRPGCombatAPIv138.grantCredits('p',100,{reason:'WC regression'});
+ assert.equal(Number(creditInput.value),oldBalance+100);
+ assert.equal(creditForm.querySelector('[name=notes]').value,'unsaved credit note');
+ // A remote purchase received while the form remains open updates just the balance.
+ server={...server,version:server.version+1,player:{...server.player,credits:oldBalance+75}};incoming(server);
+ assert.equal(Number(creditInput.value),oldBalance+75);
+ // A further purchase exists on server but its realtime message has not arrived yet.
+ server={...server,version:server.version+1,player:{...server.player,credits:oldBalance+50}};
+ await saveForm(creditForm);
+ assert.equal(server.player.credits,oldBalance+50);assert.equal(server.player.notes,'unsaved credit note');
+ // Explicit editing means an exact amount, even if the current server balance differs.
+ creditForm=openCredits();creditInput=creditForm.querySelector('[data-credit-balance-v327]');creditInput.value='1500';
+ server={...server,version:server.version+1,player:{...server.player,credits:1234.5678}};
+ await saveForm(creditForm);assert.equal(server.player.credits,1500);
+ // A failed balance preflight must not submit or lose unrelated draft text.
+ creditForm=openCredits();creditForm.querySelector('[name=notes]').value='keep after failed preflight';
+ const pullPlayers=w.electronAPI.pullPlayers;w.electronAPI.pullPlayers=async()=>({ok:false,message:'offline'});
+ const beforeFailure=requests.length;const failure=await saveForm(creditForm);
+ assert.equal(failure.status,'credit-preflight-failed');assert.equal(requests.length,beforeFailure);
+ assert.equal(creditForm.querySelector('[name=notes]').value,'keep after failed preflight');w.electronAPI.pullPlayers=pullPlayers;
+ // Saving while a grant is still in flight waits for that exact operation.
+ creditForm=openCredits();const inFlight=w.GRPGCombatAPIv138.grantCredits('p',20);
+ await Promise.all([inFlight,saveForm(creditForm)]);assert.equal(server.player.credits,1520);
+ // Server committed, response lost: the next profile save recovers the receipt first.
+ const patchPlayer=w.electronAPI.patchPlayer;let loseGrant=true;
+ w.electronAPI.patchPlayer=async request=>{const result=await patchPlayer(request);if(request.creditGrantV138&&loseGrant){loseGrant=false;throw Error('lost credit response');}return result;};
+ creditForm=openCredits();assert.equal((await w.GRPGCombatAPIv138.grantCredits('p',30)).ok,false);
+ await saveForm(creditForm);assert.equal(server.player.credits,1550);
+ assert.equal(Object.keys(JSON.parse(w.localStorage.getItem('grpg-credit-grants-v138')||'{}')).length,0);
+ w.electronAPI.patchPlayer=patchPlayer;
+ // A purchase after preflight but during local disk save remains authoritative.
+ creditForm=openCredits();const actualSaveWorld=w.electronAPI.saveWorldData;let purchaseDuringSave=true;
+ w.electronAPI.saveWorldData=async world=>{if(purchaseDuringSave){purchaseDuringSave=false;server={...server,version:server.version+1,player:{...server.player,credits:1500}};incoming(server);
+   assert.equal((await w.GRPGCombatAPIv138.grantCredits('p',20)).status,'busy','new grants cannot overlap the full profile save');}
+   return actualSaveWorld(world);};
+ await saveForm(creditForm);assert.equal(server.player.credits,1500);assert.equal(run('App.state.users.p.credits'),1500);
+ assert.equal(Number(w.document.querySelector('[data-credit-balance-v327]').value),1500);w.electronAPI.saveWorldData=actualSaveWorld;
+ console.log('PASS actual WC credits: grant, realtime purchase, preflight without realtime, exact edit, and failed preflight draft');
 
  assert.equal(run('PlayerSync._pendingV135.size'),0);
  assert.equal(maxActive,1);

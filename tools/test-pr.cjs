@@ -3,6 +3,7 @@ const path = require('node:path');
 
 const root = path.join(__dirname, '..');
 const checks = [
+  ['tests/v135-player-sync-client.mjs'],
   ['tests/v138-ui-money-items.mjs'],
   ['tests/credit-adjustment-v326.cjs'],
   ['tools/sync-shared-client.cjs', '--check'],
