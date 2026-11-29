@@ -4,7 +4,7 @@ function runChecks329(source,baseline){
  const assert=(ok,label)=>{if(!ok)throw Error(label);};
  const equal=(a,b,label)=>assert(JSON.stringify(a)===JSON.stringify(b),label);
  function run(code,options={}){
-  let now=0;const statements=[],logs=[];let body,error;
+  let now=0;const statements=[],logs=[];let body,error,transactions=0;
   const spend=n=>{now+=n;};
   const task={id:'task',title:'private-task-title',summary:'private-summary',status:'open'};
   const player={id:'p',name:'private-player-name',role:'player',campaignIds:['story']};
@@ -21,7 +21,7 @@ function runChecks329(source,baseline){
     if(sql.includes('FROM grpgi_world_heads_v301')){
      if(options.noIndex)throw Error('missing index');rows.push({dirty:1,indexed:1});
     }else if(sql.includes('FROM grpgi_world_entities_v301')){spend(19);rows.push({data:JSON.stringify({t:'v',v:task})});}
-    else if(sql.includes('FROM campaign_players')){spend(29);rows.push({playerId:'p',playerJson:JSON.stringify(player),deletedAt:''});}
+    else if(sql.includes('FROM campaign_players')){spend(options.playersMs??29);if(options.readFailure)throw Error('private-read-error');rows.push(sql.includes('json_extract')?{playerId:'p',name:player.name,displayName:'',role:'player',eraId:'',campaignIds:'["story"]',approvalStatus:'',removed:false}:{playerId:'p',playerJson:JSON.stringify(player),deletedAt:''});}
     else if(sql.includes('FROM grpgi_planning_sessions_v316')){spend(31);rows.push({data:JSON.stringify(meeting)});}
     else if(sql.includes('SELECT revision FROM grpgi_planning_clock')){spend(7);rows.push({revision:7});}
     else if(sql.includes('FROM grpgi_planning_votes_v316')){spend(3);rows.push({player:'p',answered:1,interested:1,dates:'["date"]',version:1});}
@@ -29,7 +29,7 @@ function runChecks329(source,baseline){
     else throw Error('Unexpected query: '+sql);
    }};
   }
-  const app={db:()=>({newQuery:query}),runInTransaction(fn){spend(17);const result=fn(this);spend(2);return result;},
+  const app={db:()=>({newQuery:query}),runInTransaction(fn){transactions++;spend(17);const result=fn(this);spend(2);return result;},
    findFirstRecordByFilter(){spend(41);return{getString:()=>JSON.stringify({tasks:{TASK_LIST:[task]}})};}};
   const mod={exports:{}};
   const load=new Function('require','__hooks','module','arrayOf','DynamicModel','$security','$os','console','Date',code+';return module.exports;');
@@ -39,28 +39,29 @@ function runChecks329(source,baseline){
   const e={app,requestInfo:()=>({query:{logicalCampaign:'story',since:options.since||''}}),json(status,value){spend(43);if(options.responseFailure)throw Error('private-response-error');body=JSON.parse(JSON.stringify(value));return body;}};
   try{api.state(e);}catch(e){error=e.message;}
   const trace=logs.length?JSON.parse(logs.at(-1).slice(logs.at(-1).indexOf('{'))):null;
-  return{body,error,trace,statements,logs};
+  return{body,error,trace,statements,logs,transactions};
  }
+ const strip=value=>{const out=JSON.parse(JSON.stringify(value));delete out.revision;delete out.serverNow;for(const t of out.tasks||[]){delete t.planningAvailable;delete t.planningReason;}return out;};
  const index=run(source),oldIndex=run(baseline);
- equal(index.body,oldIndex.body,'indexed response changed');equal(index.statements,oldIndex.statements,'indexed SQL changed');
+ equal(strip(index.body),strip(oldIndex.body),'indexed response changed');assert(index.transactions===0,'read still opens writer transaction');assert(index.statements.every(sql=>sql.startsWith('SELECT')),'read executes a write');
  assert(index.trace.taskSource==='entity-index','wrong index source');
- for(const [key,value] of Object.entries({authMs:11,transactionEnterMs:17,reserveWriterMs:23,viewerProfileMs:13,playersReadMs:29,tasksLoadMs:19,sessionsReadMs:31,responseBuildMs:43}))assert(index.trace[key]===value,key+' attribution');
+ for(const [key,value] of Object.entries({authMs:11,viewerProfileMs:13,playersProjectionMs:29,tasksLoadMs:19,sessionsReadMs:31,responseBuildMs:43}))assert(index.trace[key]===value,key+' attribution');
  assert(index.trace.handlerMs===index.trace.beforeResponseMs+43,'response work excluded from handler total');
- assert(index.trace.transactionMs>=index.trace.transactionEnterMs+index.trace.reserveWriterMs,'transaction total excludes reservation');
+ assert(index.trace.readOnly===true&&!('transactionMs' in index.trace),'read-only metrics missing');
  assert(!index.trace.failed,'success marked failed');
  for(const secret of ['private-task-title','private-player-name','private-summary'])assert(!JSON.stringify(index.trace).includes(secret),'sensitive log content');
  const snapshot=run(source,{noIndex:true}),oldSnapshot=run(baseline,{noIndex:true});
- equal(snapshot.body,oldSnapshot.body,'fallback response changed');equal(snapshot.statements,oldSnapshot.statements,'fallback SQL changed');
+ equal(strip(snapshot.body),strip(oldSnapshot.body),'fallback response changed');assert(snapshot.transactions===0,'fallback reserves writer');
  assert(snapshot.trace.taskSource==='snapshot'&&snapshot.trace.tasksLoadMs===41,'fallback attribution');
- const unchanged=run(source,{since:index.body.revision}),oldUnchanged=run(baseline,{since:index.body.revision});
- equal(unchanged.body,oldUnchanged.body,'unchanged response changed');assert(unchanged.trace.unchanged===true,'unchanged timing flag');assert(!('payloadMs' in unchanged.trace),'unchanged response built payload');
+ const unchanged=run(source,{since:index.body.revision}),oldUnchanged=run(baseline,{since:oldIndex.body.revision});
+ equal(strip(unchanged.body),strip(oldUnchanged.body),'unchanged response changed');assert(unchanged.trace.unchanged===true,'unchanged timing flag');assert(!('payloadMs' in unchanged.trace),'unchanged response built payload');
  assert(run(source,{enabled:false}).logs.length===0,'fast requests logged by default');
- assert(run(source,{enabled:false,reserveMs:1500}).trace.handlerMs>=1500,'slow request not logged');
- for(const flag of ['authFailure','reserveFailure','responseFailure']){
+ assert(run(source,{enabled:false,playersMs:1500}).trace.handlerMs>=1500,'slow request not logged');
+ for(const flag of ['authFailure','readFailure','responseFailure']){
   const failed=run(source,{enabled:false,[flag]:true});assert(failed.error&&failed.trace.failed,'failure not traced: '+flag);
   assert(!JSON.stringify(failed.trace).includes('private-'),'error payload leaked');
  }
- return {passed:true,checks:['indexed/fallback/unchanged response and SQL parity','separate auth, transaction entry, writer reservation and response timings','opt-in/slow/error logging','private data excluded']};
+ return {passed:true,checks:['indexed/fallback/unchanged response parity and SELECT-only reader','separate auth, compact players and read/response timings','opt-in/slow/error logging','private data excluded']};
 }
 module.exports=runChecks329;
 if(require.main===module){

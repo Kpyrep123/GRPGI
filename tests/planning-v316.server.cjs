@@ -4,7 +4,7 @@ const {DatabaseSync}=require('node:sqlite'),policy=require('../pocketbase/pb_hoo
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),'grpg-planning-')),file=path.join(dir,'state.db'),db=new DatabaseSync(file);db.exec('PRAGMA journal_mode=WAL');
 db.exec("CREATE TABLE campaign_snapshots(id TEXT PRIMARY KEY,campaignId TEXT,worldJson TEXT,stateJson TEXT);CREATE TABLE campaign_players(id TEXT PRIMARY KEY,campaignId TEXT,playerId TEXT,playerJson TEXT,deletedAt TEXT DEFAULT '');CREATE TABLE campaign_messages(id TEXT PRIMARY KEY,campaignId TEXT,messageId TEXT,kind TEXT,senderId TEXT,senderType TEXT,recipientPlayerId TEXT,npcId TEXT,deletedAt TEXT DEFAULT '');");
 const record=row=>({id:row.id,getString:k=>String(row[k]??''),getBool:k=>!!row[k],get:k=>row[k]});
-function adapter(conn){const a={db:()=>({newQuery(sql){sql=sql.replace(/\{:(\w+)\}/g,'@$1');let args={};const prepare=()=>{const s=conn.prepare(sql);s.setAllowUnknownNamedParameters(true);return s;};return {bind(x){args=Object.fromEntries(Object.entries(x).filter(([k])=>sql.includes('@'+k)));return this;},execute:()=>prepare().run(args),all:out=>out.push(...prepare().all(args)),one:out=>Object.assign(out,prepare().get(args))};}}),findFirstRecordByFilter(table,filter,args){const sql=filter.replace(/\{:(\w+)\}/g,'@$1').replace(/&&/g,'AND'),r=conn.prepare(`SELECT * FROM ${table} WHERE ${sql}`).get(args);if(!r)throw Error('Missing');return record(r);},findCollectionByNameOrId(){return {fields:{getByName:()=>({mimeTypes:[],maxSize:0})}};},save(){},runInTransaction(fn){conn.exec('BEGIN IMMEDIATE');try{const v=fn(a);conn.exec('COMMIT');return v;}catch(e){conn.exec('ROLLBACK');throw e;}}};return a;}
+function adapter(conn,afterRead){const a={db:()=>({newQuery(sql){sql=sql.replace(/\{:(\w+)\}/g,'@$1');let args={};const prepare=()=>{const s=conn.prepare(sql);s.setAllowUnknownNamedParameters(true);return s;};return {bind(x){args=Object.fromEntries(Object.entries(x).filter(([k])=>sql.includes('@'+k)));return this;},execute:()=>prepare().run(args),all:out=>{out.push(...prepare().all(args));afterRead?.(sql);},one:out=>Object.assign(out,prepare().get(args))};}}),findFirstRecordByFilter(table,filter,args){const sql=filter.replace(/\{:(\w+)\}/g,'@$1').replace(/&&/g,'AND'),r=conn.prepare(`SELECT * FROM ${table} WHERE ${sql}`).get(args);if(!r)throw Error('Missing');return record(r);},findCollectionByNameOrId(){return {fields:{getByName:()=>({mimeTypes:[],maxSize:0})}};},save(){},runInTransaction(fn){conn.exec('BEGIN IMMEDIATE');try{const v=fn(a);conn.exec('COMMIT');return v;}catch(e){conn.exec('ROLLBACK');throw e;}}};return a;}
 const app=adapter(db),modules={};let now=Date.now();
 const ctx={module:{exports:{}},__hooks:'.',require:p=>p.endsWith('/galagram-v315.js')?policy:p.endsWith('/grpgi_auth_v212.js')?{actor:e=>record({campaignId:'main',playerId:e.user,dm:e.user==='gm'})}:modules[p.split('/').at(-1)],DynamicModel:class{constructor(x){Object.assign(this,x);}},arrayOf:()=>[],$os:{getenv:k=>k==='GRPGI_PUSH_WORKER_TOKEN'?'a'.repeat(40):'public-key'},$security:{randomString:n=>crypto.randomBytes(n).toString('hex').slice(0,n),sha256:s=>crypto.createHash('sha256').update(s).digest('hex')},BadRequestError:Error,console,Date:class extends Date{static now(){return now;}}};vm.createContext(ctx);
 for(const file of ['grpgi_galagram_v315.js','grpgi_planning_v316.js']){ctx.module={exports:{}};vm.runInContext('(function(){'+fs.readFileSync('pocketbase/pb_hooks/'+file,'utf8')+'})()',ctx);modules[file]=ctx.module.exports;}
@@ -62,6 +62,34 @@ try{
  let cancelled=get(create().id);drain();assert(command('p',cancelled,'interest',{interested:true}).ok);assert(command('gm',cancelled,'cancel').ok);notifications=drain();assert.equal(notifications.length,1);assert.match(notifications[0].payload.title,/отменена/);
  // An obsolete settings event is dropped if a newer date/status supersedes it before dispatch.
  let superseded=get(create().id);drain();assert(command('p',superseded,'interest',{interested:true}).ok);assert(command('gm',superseded,'edit',{capacity:2,options:superseded.options}).ok);superseded=get(superseded.id);assert(command('gm',superseded,'approve',{optionId:'a'}).ok);notifications=drain();assert.equal(notifications.length,1);assert.match(notifications[0].payload.title,/Выбрана новая дата/);
+ // The supplied task shape: one unrestricted mission and a main-only boot task.
+ world.tasks.TASK_LIST.push({id:'boot',title:'Первичное подключение',status:'active',visibility:{playerIds:['p'],campaignIds:['main'],eraIds:[]}});
+ db.prepare('UPDATE campaign_snapshots SET worldJson=?').run(JSON.stringify(world));
+ const blocked=state('gm').tasks.find(t=>t.id==='boot');assert.equal(blocked.planningAvailable,false);assert.match(blocked.planningReason,/кампани/);
+ assert(!state('p').tasks.some(t=>t.id==='boot'));
+ assert.equal(action('gm',{action:'create',taskId:'boot',capacity:1,options:opts()}).code,'forbidden');
+ assert(action('gm',{logicalCampaign:'main',action:'create',taskId:'boot',capacity:1,options:opts()}).ok,'second task can be planned in its allowed campaign');
+ const originalTasks=world.tasks;world.tasks={TASKS:Object.fromEntries(originalTasks.TASK_LIST.map(t=>[t.id,t]))};
+ db.prepare('UPDATE campaign_snapshots SET worldJson=?').run(JSON.stringify(world));assert.equal(state('gm').tasks.find(t=>t.id==='boot').planningAvailable,false,'TASKS map exports obey campaign restrictions too');world.tasks=originalTasks;db.prepare('UPDATE campaign_snapshots SET worldJson=?').run(JSON.stringify(world));
+ // A read succeeds while another SQLite connection owns the WAL writer.
+ const readConn=new DatabaseSync(file),holder=new DatabaseSync(file);let readWrites=0;
+ const reader=adapter(readConn);reader.runInTransaction=()=>{readWrites++;throw Error('reader reserved writer');};
+ holder.exec('BEGIN IMMEDIATE');try{assert(api.state(ev('p',{}, {logicalCampaign:'story'},reader)).ok);}finally{holder.exec('ROLLBACK');holder.close();}
+ assert.equal(readWrites,0);
+ // Detect a committed roster change between reads and retry before returning it.
+ let changedDuringRead=false;
+ const racingReader=adapter(readConn,sql=>{if(sql.includes('FROM grpgi_planning_regs_v316')&&!changedDuringRead){changedDuringRead=true;db.prepare('UPDATE grpgi_planning_clock_v316 SET revision=revision+1 WHERE storage=? AND logical=?').run('main','story');}});
+ assert(api.state(ev('p',{}, {logicalCampaign:'story'},racingReader)).ok);assert(changedDuringRead);readConn.close();
+ // Expiry is projected immediately without writes; cron/mutations persist it once.
+ let pendingGame=get(create({continuation:true,invited:['p']}).id);assert(command('gm',pendingGame,'approve',{optionId:'a',confirmUntil:at(60000)}).ok);pendingGame=get(pendingGame.id);drain();
+ const beforeClock=db.prepare("SELECT revision FROM grpgi_planning_clock_v316 WHERE storage='main' AND logical='story'").get().revision;
+ const beforeExpiry=state('p').revision;
+ now+=61000;const projected=get(pendingGame.id);assert.equal(projected.status,'open');assert.equal(projected.roster[0].status,'expired');
+ assert(!state('p',beforeExpiry).unchanged,'deadline projection invalidates unchanged response without a DB write');
+ assert.equal(JSON.parse(db.prepare('SELECT data FROM grpgi_planning_sessions_v316 WHERE id=?').get(pendingGame.id).data).status,'priority');
+ assert.equal(db.prepare("SELECT revision FROM grpgi_planning_clock_v316 WHERE storage='main' AND logical='story'").get().revision,beforeClock);
+ api.tick(app);assert.equal(get(pendingGame.id).status,'open');assert.equal(drain().filter(j=>j.payload.sessionId===pendingGame.id).length,1);
+ api.tick(app);assert.equal(drain().filter(j=>j.payload.sessionId===pendingGame.id).length,0,'expiry notice is not duplicated');
  world.tasks.TASK_LIST[0].visibility.playerIds=['q'];db.prepare('UPDATE campaign_snapshots SET worldJson=?').run(JSON.stringify(world));assert.equal(state('p').sessions.length,0);assert.equal(command('p',race,'decline').code,'forbidden');
  assert(policy.enabled({},'session'));assert(!policy.enabled({sessions:false},'session'));assert(!policy.recipient({type:'session',logicalCampaign:'story',targets:['p']},{id:'p'},'other'));
  assert.equal(db.prepare('SELECT worldJson FROM campaign_snapshots').get().worldJson,JSON.stringify(world),'votes, enrollment, retries and deadlines never rewrite the campaign snapshot');

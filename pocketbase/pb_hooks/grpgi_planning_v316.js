@@ -29,11 +29,15 @@ function taskMap(a,storage,trace){
  const r=a.findFirstRecordByFilter('campaign_snapshots','campaignId={:c}',{c:storage}),section=parse(r,'worldJson').tasks||{};
  return Object.fromEntries((Array.isArray(section.TASK_LIST)?section.TASK_LIST:Object.values(section.TASKS||{})).filter(t=>t?.id).map(t=>[t.id,t]));
 }
-function context(a,u,logical,trace){const storage=u.getString('campaignId'),actor=u.getString('playerId'),dm=u.getBool('dm');
+function compactPlayers330(a,storage){
+ const rows=all(a,"SELECT playerId,json_extract(playerJson,'$.displayName') AS displayName,json_extract(playerJson,'$.name') AS name,json_extract(playerJson,'$.role') AS role,json_extract(playerJson,'$.eraId') AS eraId,json_extract(playerJson,'$.campaignIds') AS campaignIds,json_extract(playerJson,'$.approvalStatus') AS approvalStatus,json_extract(playerJson,'$.__deleted') AS removed FROM campaign_players WHERE campaignId={:storage} AND COALESCE(deletedAt,'')=''",{storage},{playerId:'',displayName:'',name:'',role:'',eraId:'',campaignIds:'',approvalStatus:'',removed:false});
+ return rows.map(r=>({id:r.playerId,displayName:r.displayName||'',name:r.name||'',role:r.role||'',eraId:r.eraId||'',campaignIds:JSON.parse(r.campaignIds||'[]'),approvalStatus:r.approvalStatus||'',__deleted:!!r.removed}));
+}
+function context(a,u,logical,trace,compact=false){const storage=u.getString('campaignId'),actor=u.getString('playerId'),dm=u.getBool('dm');
  const own=timed329(trace,'viewerProfileMs',()=>social.profile(a,storage,actor));if(!dm&&(!own||own.__deleted||['pending','rejected'].includes(own.approvalStatus)))problem('Профиль недоступен','forbidden');
  if(logical!==storage&&!dm&&!(own?.campaignIds||[]).includes(logical))problem('Кампания недоступна','forbidden');
- const rows=timed329(trace,'playersReadMs',()=>all(a,'SELECT playerId,playerJson,deletedAt FROM campaign_players WHERE campaignId={:storage}',{storage},{playerId:'',playerJson:'',deletedAt:''}));
- const players=timed329(trace,'playersParseMs',()=>rows.filter(r=>!r.deletedAt).map(r=>({...JSON.parse(r.playerJson||'{}'),id:r.playerId})).filter(p=>!p.__deleted&&!['pending','rejected'].includes(p.approvalStatus)&&p.role!=='gm'&&(logical===storage||p.campaignIds?.includes(logical))));
+ const rows=compact?timed329(trace,'playersProjectionMs',()=>compactPlayers330(a,storage)):timed329(trace,'playersReadMs',()=>all(a,'SELECT playerId,playerJson,deletedAt FROM campaign_players WHERE campaignId={:storage}',{storage},{playerId:'',playerJson:'',deletedAt:''}));
+ const players=timed329(trace,'playersParseMs',()=> (compact?rows:rows.filter(r=>!r.deletedAt).map(r=>({...JSON.parse(r.playerJson||'{}'),id:r.playerId}))).filter(p=>!p.__deleted&&!['pending','rejected'].includes(p.approvalStatus)&&p.role!=='gm'&&(logical===storage||p.campaignIds?.includes(logical))));
  const tasks=timed329(trace,'tasksLoadMs',()=>taskMap(a,storage,trace));return {a,u,storage,logical,actor,dm,players,tasks,viewer:{...own,id:actor,role:dm?'gm':'player'}};
 }
 function canView(ctx,s){return !!ctx.tasks[s.taskId]&&policy.visible(ctx.tasks[s.taskId],ctx.viewer,ctx.logical);}
@@ -123,29 +127,35 @@ function mutate(e){const u=auth.actor(e),b=e.requestInfo().body||{},storage=u.ge
   q(a,'INSERT INTO grpgi_planning_ops_v316 VALUES({:storage},{:actor},{:operation},{:fingerprint},{:result})',{storage,actor,operation,fingerprint,result:JSON.stringify(result)}).execute();
  });return e.json(200,result);}catch(err){if(['invalid','forbidden','missing','stale','conflict','priority','full'].includes(err.code))return e.json(200,{ok:false,code:err.code,message:err.message});throw err;}
 }
+function clock330(a,storage,logical){return all(a,'SELECT revision FROM grpgi_planning_clock_v316 WHERE storage={:storage} AND logical={:logical}',{storage,logical},{revision:0})[0]?.revision||0;}
+function projectDeadline330(s,now){
+ const next={...s};
+ if(next.status==='priority'&&Date.parse(next.confirmUntil)<=now){next.status='open';next.editVersion++;}
+ if(['priority','open'].includes(next.status)&&Date.parse(next.start)<=now){next.status='closed';next.editVersion++;}
+ return next;
+}
 function state(e){
- const started=Date.now(),trace={schema:329,requestId:$security.randomString(12)};let failed=true;
+ const started=Date.now(),trace={schema:330,requestId:$security.randomString(12),readOnly:true};let failed=true;
  try{
-  const u=timed329(trace,'authMs',()=>auth.actor(e)),storage=u.getString('campaignId'),logical=String(e.requestInfo().query?.logicalCampaign||storage);let result;
-  const entering=Date.now();
-  timed329(trace,'transactionMs',()=>e.app.runInTransaction(a=>{
-   trace.transactionEnterMs=Math.max(0,Date.now()-entering);
-   timed329(trace,'reserveWriterMs',()=>{
-    q(a,'INSERT OR IGNORE INTO grpgi_planning_clock_v316(storage,logical) VALUES({:storage},{:logical})',{storage,logical}).execute();
-    q(a,'UPDATE grpgi_planning_clock_v316 SET revision=revision WHERE storage={:storage} AND logical={:logical}',{storage,logical}).execute();
-   });
-   const ctx=timed329(trace,'contextMs',()=>context(a,u,logical,trace));
-   const rows=timed329(trace,'sessionsReadMs',()=>all(a,"SELECT data FROM grpgi_planning_sessions_v316 WHERE storage={:storage} AND logical={:logical} AND status NOT IN ('cancelled','completed','closed') UNION ALL SELECT data FROM (SELECT data FROM grpgi_planning_sessions_v316 WHERE storage={:storage} AND logical={:logical} AND status IN ('cancelled','completed','closed') ORDER BY updated DESC LIMIT 20)",{storage,logical},{data:''}));
-   const sessions=timed329(trace,'sessionsParseMs',()=>rows.map(r=>JSON.parse(r.data)));
-   timed329(trace,'advanceMs',()=>{for(const s of sessions)advance(a,s,Date.now());});
-   const revision=timed329(trace,'revisionMs',()=>{
-    const clock=all(a,'SELECT revision FROM grpgi_planning_clock_v316 WHERE storage={:storage} AND logical={:logical}',{storage,logical},{revision:0})[0].revision;
-    return String(clock)+':'+$security.sha256(JSON.stringify(canonical({viewer:{id:ctx.viewer.id,role:ctx.viewer.role,eraId:ctx.viewer.eraId},tasks:Object.values(ctx.tasks).map(t=>({id:t.id,title:t.title||t.name,summary:t.summary,subtitle:t.subtitle,image:t.image,status:t.status,visibility:t.visibility})),players:ctx.players.map(p=>({id:p.id,name:p.displayName||p.name}))})));
-   });
-   trace.unchanged=String(e.requestInfo().query?.since||'')===String(revision);
-   if(trace.unchanged){result={ok:true,unchanged:true,revision,serverNow:Date.now()};return;}
-   result=timed329(trace,'payloadMs',()=>({ok:true,revision,serverNow:Date.now(),dm:ctx.dm,playerId:ctx.actor,players:ctx.players.map(p=>({id:p.id,name:p.displayName||p.name||p.id})),tasks:Object.values(ctx.tasks).filter(t=>policy.visible(t,ctx.viewer,logical)).map(t=>({id:t.id,title:t.title||t.name||t.id,summary:String(t.summary||t.subtitle||'').slice(0,300),image:/^https?:\/\//.test(t.image||'')?t.image:'',status:t.status||'open'})),sessions:sessions.filter(s=>canView(ctx,s)).map(s=>{const eligible=new Set(available(ctx,s).map(p=>p.id)),allVotes=votes(a,s.id).filter(v=>eligible.has(v.player)&&v.version===s.version),mine=allVotes.find(v=>v.player===ctx.actor);return {...s,roster:regs(a,s.id),interest:allVotes.filter(v=>v.interested).map(v=>v.player),availability:s.options.map(o=>({id:o.id,players:allVotes.filter(v=>v.answered&&JSON.parse(v.dates).includes(o.id)).map(v=>v.player)})),myVote:mine?{interested:!!mine.interested,answered:!!mine.answered,dates:JSON.parse(mine.dates)}:{interested:false,answered:false,dates:[]},canVote:!s.continuation||s.invited.includes(ctx.actor)};})}));
-  }));
+  const u=timed329(trace,'authMs',()=>auth.actor(e)),storage=u.getString('campaignId'),logical=String(e.requestInfo().query?.logicalCampaign||storage),a=e.app;let result;
+  // SELECTs use PocketBase's reader pool. Never reserve the writer just to read.
+  // A planning mutation commits its clock and rows atomically; retry a changed clock.
+  timed329(trace,'readMs',()=>{
+   for(let attempt=0;attempt<3;attempt++){
+    trace.readAttempts=attempt+1;
+    const clock=clock330(a,storage,logical),now=Date.now();
+    const ctx=timed329(trace,'contextMs',()=>context(a,u,logical,trace,true));
+    const rows=timed329(trace,'sessionsReadMs',()=>all(a,"SELECT data FROM grpgi_planning_sessions_v316 WHERE storage={:storage} AND logical={:logical} AND status NOT IN ('cancelled','completed','closed') UNION ALL SELECT data FROM (SELECT data FROM grpgi_planning_sessions_v316 WHERE storage={:storage} AND logical={:logical} AND status IN ('cancelled','completed','closed') ORDER BY updated DESC LIMIT 20)",{storage,logical},{data:''}));
+    const original=timed329(trace,'sessionsParseMs',()=>rows.map(r=>JSON.parse(r.data)));
+    const expired=new Set(original.filter(s=>s.status==='priority'&&Date.parse(s.confirmUntil)<=now).map(s=>s.id));
+    const sessions=timed329(trace,'deadlineProjectionMs',()=>original.map(s=>projectDeadline330(s,now)));
+    const revision=timed329(trace,'revisionMs',()=>String(clock)+':'+$security.sha256(JSON.stringify(canonical({viewer:{id:ctx.viewer.id,role:ctx.viewer.role,eraId:ctx.viewer.eraId},tasks:Object.values(ctx.tasks).map(t=>({id:t.id,title:t.title||t.name,summary:t.summary,subtitle:t.subtitle,image:t.image,status:t.status,visibility:t.visibility})),deadlineState:sessions.map(s=>[s.id,s.status,s.editVersion]),players:ctx.players.map(p=>({id:p.id,name:p.displayName||p.name}))}))));
+    trace.unchanged=String(e.requestInfo().query?.since||'')===String(revision);
+    result=trace.unchanged?{ok:true,unchanged:true,revision,serverNow:now}:timed329(trace,'payloadMs',()=>({ok:true,revision,serverNow:Date.now(),dm:ctx.dm,playerId:ctx.actor,players:ctx.players.map(p=>({id:p.id,name:p.displayName||p.name||p.id})),tasks:Object.values(ctx.tasks).filter(t=>ctx.dm||policy.visible(t,ctx.viewer,logical)).map(t=>({planningAvailable:policy.visible(t,ctx.viewer,logical),planningReason:policy.visible(t,ctx.viewer,logical)?'':'Задание ограничено другой кампанией. Измените доступ в World Config или выберите нужную кампанию.',id:t.id,title:t.title||t.name||t.id,summary:String(t.summary||t.subtitle||'').slice(0,300),image:/^https?:\/\//.test(t.image||'')?t.image:'',status:t.status||'open'})),sessions:sessions.filter(s=>canView(ctx,s)).map(s=>{const eligible=new Set(available(ctx,s).map(p=>p.id)),allVotes=votes(a,s.id).filter(v=>eligible.has(v.player)&&v.version===s.version),mine=allVotes.find(v=>v.player===ctx.actor);return {...s,roster:regs(a,s.id).map(r=>expired.has(s.id)&&r.status==='reserved'?{...r,status:'expired'}:r),interest:allVotes.filter(v=>v.interested).map(v=>v.player),availability:s.options.map(o=>({id:o.id,players:allVotes.filter(v=>v.answered&&JSON.parse(v.dates).includes(o.id)).map(v=>v.player)})),myVote:mine?{interested:!!mine.interested,answered:!!mine.answered,dates:JSON.parse(mine.dates)}:{interested:false,answered:false,dates:[]},canVote:!s.continuation||s.invited.includes(ctx.actor)};})}));
+    if(clock330(a,storage,logical)===clock)return;
+   }
+   result={ok:false,code:'retry',message:'Встречи изменяются другим участником. Повторите обновление.'};
+  });
   trace.beforeResponseMs=Math.max(0,Date.now()-started);
   const response=timed329(trace,'responseBuildMs',()=>e.json(200,result));failed=false;return response;
  }finally{logState329(trace,started,failed);}
