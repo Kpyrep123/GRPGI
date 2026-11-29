@@ -59,6 +59,7 @@ function runChecks329(source,baseline){
  assert(run(source,{enabled:false,playersMs:1500}).trace.handlerMs>=1500,'slow request not logged');
  for(const flag of ['authFailure','readFailure','responseFailure']){
   const failed=run(source,{enabled:false,[flag]:true});assert(failed.error&&failed.trace.failed,'failure not traced: '+flag);
+  assert(failed.trace.failedStage===({authFailure:'authMs',readFailure:'playersProjectionMs',responseFailure:'responseBuildMs'})[flag],'innermost failed stage missing: '+flag);
   assert(!JSON.stringify(failed.trace).includes('private-'),'error payload leaked');
  }
  return {passed:true,checks:['indexed/fallback/unchanged response parity and SELECT-only reader','separate auth, compact players and read/response timings','opt-in/slow/error logging','private data excluded']};
