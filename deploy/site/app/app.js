@@ -940,7 +940,7 @@
         headers['Content-Type'] = 'application/json';
         body = JSON.stringify(options.json ?? {});
       }
-      const response = await fetch(url.toString(), { method: options.method || 'GET', headers, body });
+      const response = await fetch(url.toString(), { method: options.method || 'GET', headers, body, ...(options.signal?{signal:options.signal}:{}) });
       const text = await response.text().catch(() => '');
       const payload = text ? (() => { try { return JSON.parse(text); } catch { return { text }; } })() : null;
       if (!response.ok) {
@@ -6312,7 +6312,7 @@ function stockFeesV213(fees){if(!fees)return 'Тарифы загрузятся 
     identity:()=>App.session?.authTokenV212&&!isGuestSession()?JSON.stringify([App.config.url,App.config.campaignId,logicalCampaignIdV1062(),App.session.userId]):'',
     campaign:logicalCampaignIdV1062,
     players:()=>Array.from(App.data.players.values()).map(p=>({id:p.id,name:p.displayName||p.name||p.id})),
-    call:(route,data,query)=>pbFetch(App.config,'/api/grpgi/auth-v212/planning-v316/'+route,{method:data?'POST':'GET',...(data?{json:data}:{}),query:{...query,logicalCampaign:logicalCampaignIdV1062()},headers:{'X-GRPGI-Session':App.session?.authTokenV212||''}}),
+    call:(route,data,query,options={})=>pbFetch(App.config,'/api/grpgi/auth-v212/planning-v316/'+route,{signal:options.signal,method:data?'POST':'GET',...(data?{json:data}:{}),query:{...query,logicalCampaign:logicalCampaignIdV1062()},headers:{'X-GRPGI-Session':App.session?.authTokenV212||''}}),
     openTask:openTaskReader,
     showTasks:()=>{App.ui.screen='tasks';renderCurrentScreen();}
   };

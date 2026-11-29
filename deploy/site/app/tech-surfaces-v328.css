@@ -1,0 +1,27 @@
+/* Local material accents; era palette, semantic colors and artwork stay intact. */
+html[data-era-theme="technological"] :is(.panel,.card,.hero-card,.profile-card,.article-card,.gp-card,.task-tile,.web-task-card){
+  background-image:linear-gradient(112deg,rgba(139,147,153,.07),transparent 38%),linear-gradient(180deg,rgba(39,41,42,.98),rgba(15,16,16,.98));
+  border-color:rgba(147,150,151,.25);
+  box-shadow:inset 0 1px rgba(217,221,222,.07),inset 0 -1px rgba(0,0,0,.4),0 8px 24px rgba(0,0,0,.16);
+}
+html[data-era-theme="technological"] :is(.topbar,.sidebar,.bottom-nav){
+  background-image:linear-gradient(110deg,rgba(125,133,138,.07),transparent 45%),linear-gradient(180deg,rgba(28,30,31,.98),rgba(12,13,14,.98));
+  border-color:rgba(160,148,132,.27);
+}
+html[data-era-theme="technological"] :is(.panel-head,.section-head,.gp-head){
+  border-bottom:1px solid rgba(164,135,105,.25);
+  padding-bottom:12px;
+  box-shadow:0 1px rgba(216,219,220,.025);
+}
+html[data-era-theme="technological"] :is(.secondary,.ghost-btn,.chip-btn){
+  background-image:linear-gradient(180deg,rgba(93,94,92,.29),rgba(35,36,35,.76));
+  border-color:rgba(169,149,124,.34);
+  box-shadow:inset 0 1px rgba(222,219,209,.055);
+}
+html[data-era-theme="technological"] :is(.secondary,.ghost-btn,.chip-btn):hover:not(:disabled){
+  background-image:linear-gradient(180deg,rgba(135,108,80,.35),rgba(49,46,41,.86));
+  border-color:rgba(195,150,102,.65);
+}
+html[data-era-theme="technological"] :is(.nav-btn.active,.module-btn.active,.gp-tabs button.active){
+  box-shadow:inset 3px 0 #bd8955,inset 0 1px rgba(226,216,200,.12);
+}
