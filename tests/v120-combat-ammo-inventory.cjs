@@ -67,7 +67,7 @@ assert.match(scene,/event\.stopImmediatePropagation\(\)/);
 assert.match(scene,/document\.body\.appendChild\(overlay\)/);
 assert.match(scene,/await checkpointCombat120\(result\.hit\?'Сцена: атака и урон'/);
 assert.match(scene,/await checkpointCombat120\('Сцена: граната и урон'/);
-assert.match(scene,/await checkpointCombat120\('Сцена: переход хода и Lua'/);
+assert.match(scene,/await timedTurn331\('checkpointMs',\(\)=>checkpointCombat120\('Сцена: переход хода и Lua',true\)\)/);
 assert.match(scene,/pushCombatProfile120/);
 assert.match(scene,/combatInventoryV120/);
 assert.match(scene,/Боевое действие сохранено локально/);

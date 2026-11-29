@@ -28,7 +28,6 @@ const worldSyncClientV301 = WorldSyncV301.createClient({
 const http = require('http');
 const https = require('https');
 const { pathToFileURL, fileURLToPath } = require('url');
-const { Worker } = require('worker_threads');
 
 const DESKTOP_UPDATE_FEED_URL = 'https://app.grpg-sync.ru/downloads';
 const DESKTOP_LATEST_INSTALLER_URL = `${DESKTOP_UPDATE_FEED_URL}/GRPGI-Setup-latest.exe`;
@@ -3095,33 +3094,19 @@ function closePlayerDisplayWindow() {
   return false;
 }
 
+let combatLuaPool331;
+app.on('before-quit',()=>{combatLuaPool331?.close();combatLuaPool331=null;});
 function runCombatLuaWorker(payload = {}, timeoutMs = 750) {
   let serialized = '';
   try { serialized = JSON.stringify(payload || {}); } catch { throw new Error('Контекст Lua не сериализуется'); }
   if (serialized.length > 1500000) throw new Error('Контекст Lua превышает лимит 1,5 МБ');
-  return new Promise((resolve, reject) => {
+  if(!combatLuaPool331){
     const bundledWorkerPath = path.join(__dirname, 'lua-sandbox-worker.cjs');
     const unpackedWorkerPath = bundledWorkerPath.replace(`${path.sep}app.asar${path.sep}`, `${path.sep}app.asar.unpacked${path.sep}`);
     const workerPath = app.isPackaged && unpackedWorkerPath !== bundledWorkerPath && fs.existsSync(unpackedWorkerPath) ? unpackedWorkerPath : bundledWorkerPath;
-    const worker = new Worker(workerPath);
-    let settled = false;
-    const finish = (error, value) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      worker.removeAllListeners();
-      void worker.terminate();
-      if (error) reject(error); else resolve(value);
-    };
-    const timer = setTimeout(() => finish(new Error(`Lua-скрипт остановлен: превышен лимит ${timeoutMs} мс`)), timeoutMs);
-    worker.once('message', message => {
-      if (message?.ok) finish(null, message.result || { ok: true, hooks: [], commands: [] });
-      else finish(new Error(String(message?.message || 'Неизвестная ошибка Lua')));
-    });
-    worker.once('error', error => finish(error));
-    worker.once('exit', code => { if (!settled && code !== 0) finish(new Error(`Lua worker завершился с кодом ${code}`)); });
-    worker.postMessage(payload || {});
-  });
+    combatLuaPool331=new (require('./combat-lua-pool-v331.cjs').CombatLuaPool331)(workerPath);
+  }
+  return combatLuaPool331.run(payload || {},timeoutMs);
 }
 
 ipcMain.handle('combat:lua:validate', async (_event, payload = {}) => {

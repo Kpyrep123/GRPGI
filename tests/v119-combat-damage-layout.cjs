@@ -68,7 +68,7 @@ end`;
 
   assert.match(sceneSource,/reactionUsedV119/);assert.match(sceneSource,/resolveManualAttack/);assert.match(sceneSource,/requestAttackRolls119/);assert.match(sceneSource,/chooseReaction119/);assert.match(sceneSource,/OnAbilityPhaseStart/);assert.match(sceneSource,/RequestTargets|request_targets/);assert.match(sceneSource,/HP \$\{hpChange\.before\} → \$\{hpChange\.after\}/);
   assert.match(featureSource,/name=\"luaScript\"/);assert.match(featureSource,/data-validate-lua-v119/);assert.match(featureSource,/luaTriggerMode/);
-  assert.match(mainSource,/runCombatLuaWorker/);assert.match(mainSource,/worker\.terminate/);assert.match(preloadSource,/runCombatLuaHook/);assert.ok(pkg.dependencies.wasmoon);assert.ok(pkg.build.files.includes('lua-sandbox-worker.cjs'));assert.ok(pkg.build.files.includes('LUA_COMBAT_SCRIPTING.md'));
+  assert.match(mainSource,/runCombatLuaWorker/);assert.match(fs.readFileSync('combat-lua-pool-v331.cjs','utf8'),/worker\.terminate/);assert.match(preloadSource,/runCombatLuaHook/);assert.ok(pkg.dependencies.wasmoon);assert.ok(pkg.build.files.includes('lua-sandbox-worker.cjs'));assert.ok(pkg.build.files.includes('LUA_COMBAT_SCRIPTING.md'));
   assert.match(cssSource,/grid-template-rows:minmax\(0,1fr\) clamp\(88px,24vh,190px\)!important/);assert.match(cssSource,/scene-lua-overlay-v119/);assert.match(cssSource,/overflow-y:auto!important/);
   assert.ok(htmlSource.indexOf('combat-rules-v119.js')<htmlSource.indexOf('scene-editor-v113.js'));assert.ok(htmlSource.indexOf('feature-pack-v118.js')<htmlSource.indexOf('feature-pack-v119.js'));
   assert.ok(Number(pkg.version.split('.').at(-1))>=119);assert.equal(pkg.buildVersion,`${pkg.version}.0`);

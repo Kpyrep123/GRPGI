@@ -79,7 +79,7 @@ const itemBrokenV138=(u,item,slot)=>item?!!itemRuntimeStateV138(u,item,slot)?.br
     const partsTotal=parts.reduce((sum,row)=>sum+Math.max(0,num(row?.amount,0)),0);if(Math.abs(partsTotal-total)>.001){parts.length=0;parts.push({amount:total,absorptionSource:'all'});}
     const portions=new Map();
     const sources312={base:0,armor:0,shield:0,cover:0,gas:0,energy:0};
-    let absorbed=0,explosiveArmorBlocked=0,explosiveHit=defense.damageType==='explosive';
+    let absorbed=0,explosiveArmorBlocked=0,explosiveHit=false;
     for(const part of parts){
       const raw=Math.max(0,num(part.amount,0));
       if(!raw)continue;

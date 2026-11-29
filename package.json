@@ -29,6 +29,7 @@
     "files": [
       "main.js",
       "preload.js",
+      "combat-lua-pool-v331.cjs",
       "lua-sandbox-worker.cjs",
       "renderer/**/*",
       "package.json",

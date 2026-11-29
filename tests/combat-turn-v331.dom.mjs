@@ -1,0 +1,66 @@
+// npm install --prefix /tmp/grpgi-test-dom happy-dom
+// HAPPY_DOM_MODULE=/tmp/grpgi-test-dom/node_modules/happy-dom/lib/index.js node tests/combat-v225.dom.mjs
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import vm from 'node:vm';
+import assert from 'node:assert/strict';
+import {pathToFileURL,fileURLToPath} from 'node:url';
+const {Window}=await import(process.env.HAPPY_DOM_MODULE?pathToFileURL(process.env.HAPPY_DOM_MODULE):'happy-dom');
+const root=process.cwd();
+const scratch=fs.mkdtempSync(path.join(os.tmpdir(),'grpgi-v134-'));
+const errors=[];
+const w=new Window({url:'https://grpgi.test',settings:{disableJavaScriptFileLoading:true,disableCSSFileLoading:true,disableComputedStyleRendering:true}});
+const context=vm.isContext(w)?w:vm.createContext(w);
+const run=code=>vm.runInContext(code,context);
+w.setInterval=()=>0;w.requestAnimationFrame=()=>0;
+const windowAdd=w.addEventListener.bind(w),documentAdd=w.document.addEventListener.bind(w.document);
+w.addEventListener=(type,...args)=>{if(type!=='load')return windowAdd(type,...args)};
+w.document.addEventListener=(type,...args)=>{if(type!=='DOMContentLoaded')return documentAdd(type,...args)};
+w.console={...console,log(){},debug(){},warn(...args){errors.push(args.map(String).join(' '))},error(...args){errors.push(args.map(String).join(' '))}};
+w.electronAPI={appVersion:'1.0.134',debugLog:async()=>{},saveWorldData:async world=>{
+ fs.writeFileSync(path.join(scratch,'world.json'),JSON.stringify(world));return{ok:true,world:JSON.parse(fs.readFileSync(path.join(scratch,'world.json'),'utf8'))};
+},loadWorldData:async()=>({ok:true,world:JSON.parse(fs.readFileSync(path.join(scratch,'world.json'),'utf8'))}),saveWorldSection:async(type,payload)=>{
+ const world=JSON.parse(fs.readFileSync(path.join(scratch,'world.json'),'utf8'));world[type]=payload;fs.writeFileSync(path.join(scratch,'world.json'),JSON.stringify(world));return{ok:true};
+},exportWorldSectionJson:async(type,payload)=>{fs.writeFileSync(path.join(scratch,type+'.json'),JSON.stringify(payload));return{ok:true,fileName:type+'.json'}}};
+const html=fs.readFileSync(path.join(root,'renderer/index.html'),'utf8');
+w.document.write(html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,''));
+// Every renderer script is evaluated unmodified, in index.html order, sharing
+// browser-style lexical globals. Only OS/cloud/bootstrap boundaries are mocked.
+for(const m of html.matchAll(/<script src="\.\/([^"?]+)[^"]*"/g))vm.runInContext(fs.readFileSync(path.join(root,'renderer',m[1]),'utf8').replace('// New module is DM-only;', 'window.test312={modifierRows322,removePlayerModifier322,processTimedModifiers122,expire204,resetSession193,ensureSession193,refreshRuntimeSources122,beginCombatTransaction120,finishCombatTransaction120,coverContext312,hexNeighbours108,nearestHexNode108,updatePlayerHp105,centerOf,setConditionV138,createEquipmentUnit105,actualShot312,startWeaponAction312,beginShot312,local,applyStore,collectStoreFromRuntime,entityForToken,itemRuntimeStateV138,incomingDefense119,refreshEquipment311,movementState198,rollEvents225,requestAttackRolls119,applyLuaCommands119,runInteractiveLuaHookV138,runAutomaticHooks119,emit204,damageStages312,applyAbsorptionV138,applyHit199,wearArmorFromBlast093,routeMove312,setGrapple312,releaseGrapple312,conditionStateV138,reactionAvailable195,resources204,epochContext204,magazineState118,writeMagazineState118,disarm312,sensorDetection312,sensorSnapshot312,sharedDetection312,performLuaStandardAttackV138,startOwnTurn199,fitTokenToHex107,canCombatAct129,deviceContext312};\n// New module is DM-only;'),context,{filename:m[1]});
+const {CombatLuaPool331}=await import('../combat-lua-pool-v331.cjs');
+const pool=new CombatLuaPool331(path.join(root,'lua-sandbox-worker.cjs'));
+const timings=[];w.electronAPI.debugLog=async(label,payload)=>{if(label==='COMBAT_TURN_TIMING')timings.push(JSON.parse(JSON.stringify(payload)));};
+w.electronAPI.runCombatLuaHook=async payload=>{try{return{ok:true,...await pool.run(payload,2000)};}catch(error){return{ok:false,message:error.message};}};
+
+const pause=()=>new Promise(resolve=>setTimeout(resolve,8));
+async function drive(promise,custom){
+ let done=false,result,failure;promise.then(v=>{done=true;result=v},e=>{done=true;failure=e});let last;
+ for(let count=0;!done&&count<1600;count++){
+  const form=w.document.querySelector('.scene-lua-overlay-v119 form');
+  if(form&&form!==last){last=form;if(custom&&custom(form)===false){await pause();continue;}
+   for(const input of form.querySelectorAll('input[type=number]'))if(!input.value)input.value=input.name==='defenseRoll'?'2':input.name==='damageRoll'?'4':'20';
+   form.dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));
+  }await pause();
+ }
+ if(!done)throw Error('Modal sequence timed out');if(failure)throw failure;return result;
+}
+try{
+ run(`applyWorldData({skills:{SKILLS:{turn:{id:'turn',name:'Turn hooks',activationType:'passive',luaEnabled:true,luaScript:"function GetCostMode() return 'scripted' end function OnTurnEnd(self,p) self:SetData('ends',self:GetData('ends',0)+1) end function OnTurnStart(self,p) self:SetData('starts',self:GetData('starts',0)+1);self:GetCaster():Heal(1) end"},reaction:{id:'reaction',name:'Turn reaction',activationType:'reaction',luaEnabled:true,luaScript:"function GetCostMode() return 'scripted' end function GetEventScope() return 'scene' end function OnTurnStart(self,p) SpendReaction(self:GetCaster());self:SetData('used',self:GetData('used',0)+1) end"}}},players:{PLAYER_TEMPLATES:{gm:{id:'gm',role:'gm'},p:{id:'p',role:'player',displayName:'Actor',skills:['turn','reaction'],abilityBase:{endurance:3},stats:{hpCurrent:10,hpMax:10}},q:{id:'q',role:'player',displayName:'Target',skills:['turn'],abilityBase:{endurance:3},stats:{hpCurrent:10,hpMax:10}}}}});App.state=makeDefaultState();App.currentUserId='gm';Sync.config={enabled:false};App.renderLive=()=>{};App.refreshAfterLocalWrite=()=>{};App.writeLocalMirrors=async()=>({ok:true});Persistence.save=async()=>({ok:true});Toast.show=()=>{};`);
+ const a=w.test312;
+ a.applyStore({rangeSchema:109,cameraSchema:109,scenes:{s:{id:'s',name:'Turn',mode:'combat',width:30,height:20,fogMode:'off',assets:[],templates:[]}},runtimes:{s:{tokens:[]}},selectedSceneId:'s'});a.local.loaded=true;run("UI.openModule('combat')");
+ run("Combat.getRuntime().tokens.push(createPlayerCombatToken('p'),createPlayerCombatToken('q'));Combat.getRuntime().initiativeOrder=Combat.getRuntime().tokens.map(t=>t.id);Combat.getRuntime().turnIndex=0;Combat.getRuntime().battleStarted191=true;Combat.getRuntime().round=1;Combat.getRuntime().tokens[1].hpCurrent=8;Combat.render()");
+ const rt=()=>run('Combat.getRuntime()');
+ await drive(run('Combat.nextTurn()'));
+ assert.equal(rt().turnIndex,1);assert.equal(rt().tokens[1].hpCurrent,9);
+ assert.equal(rt().tokens[0].luaState204['skill:turn'].ends,1);assert.equal(rt().tokens[1].luaState204['skill:turn'].starts,1);
+ assert.equal(rt().tokens[0].luaState204['skill:reaction'].used,1);
+ assert.equal(timings.length,1);assert(timings[0].luaCalls>0);assert(timings[0].OnTurnEndMs>=0);assert(timings[0].OnTurnStartMs>=0);assert(timings[0].checkpointMs>=0);
+ assert(Number.isFinite(timings[0].modalWaitMs));assert.equal(timings[0].failed,false);
+ await drive(run('Combat.nextTurn()'));
+ assert.equal(rt().turnIndex,0);assert.equal(rt().round,2);assert.equal(timings.length,2);
+ assert.equal(rt().tokens[0].luaState204['skill:turn'].starts,1);assert.equal(rt().tokens[1].luaState204['skill:turn'].ends,1);
+ assert.equal(errors.length,0,errors.join('\n'));
+ console.log('PASS pooled real turn runtime: ordered end/start hooks, one heal/reaction, round wrap, durable checkpoints and timing report');
+ console.log('TURN v331 fixture timings:',JSON.stringify(timings));
+}finally{pool.close();await w.happyDOM.abort();w.close();fs.rmSync(scratch,{recursive:true,force:true});}
