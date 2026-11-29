@@ -45,7 +45,7 @@
     try{if(window.Persistence?.save)await Persistence.save(App.state);if(App.writeLocalMirrors)await App.writeLocalMirrors();return{ok:true};}catch(error){return{ok:false,message:error?.message||String(error)};}
   }
   async function grantCredits(playerId,rawAmount,options={}){
-    playerId=text(playerId);const amount=integer(rawAmount);if(!playerId||amount<=0)return{ok:false,status:'invalid',message:'Укажите персонажа и положительное целое количество денег.'};
+    playerId=text(playerId);const amount=Number(rawAmount);if(!playerId||!Number.isSafeInteger(amount)||amount===0)return{ok:false,status:'invalid',message:'Укажите персонажа и ненулевую целую сумму. Отрицательная сумма вычитает деньги.'};
     if(busy.has(playerId))return{ok:false,status:'busy',message:'Предыдущая выдача этому персонажу ещё выполняется.'};
     const user=App.state?.users?.[playerId];if(!user)return{ok:false,status:'missing',message:'Персонаж не найден.'};
     const job=pendingJob(playerId,amount,options);busy.add(playerId);
@@ -57,7 +57,7 @@
         if(response.row)PlayerSync?.applyRemoteRow?.(response.row);else if(response.remote)PlayerSync?.applyRemoteRow?.(response.remote);
       }else{
         const current=normalizePlayerProfileV2(App.state.users[playerId]);
-        if(!current.__creditReceiptsV138?.[job.operationId]){current.credits=Math.max(0,number(current.credits,0))+job.amount;current.__creditReceiptsV138={...(current.__creditReceiptsV138||{}),[job.operationId]:{amount:job.amount,at:new Date().toISOString()}};App.state.users[playerId]=current;if(typeof PLAYER_TEMPLATES!=='undefined')PLAYER_TEMPLATES[playerId]=copy(current);}
+        if(!current.__creditReceiptsV138?.[job.operationId]){const balance=number(current.credits,0)+job.amount;if(balance<0){clearPending(playerId,job.operationId);return{ok:false,status:'rejected',message:'Недостаточно денег для списания.'};}if(!Number.isFinite(balance)||Math.abs(balance)>Number.MAX_SAFE_INTEGER){clearPending(playerId,job.operationId);return{ok:false,status:'invalid',message:'Превышен допустимый баланс.'};}current.credits=balance;current.__creditReceiptsV138={...(current.__creditReceiptsV138||{}),[job.operationId]:{amount:job.amount,at:new Date().toISOString()}};App.state.users[playerId]=current;if(typeof PLAYER_TEMPLATES!=='undefined')PLAYER_TEMPLATES[playerId]=copy(current);}
         const saved=await persistLocal();if(!saved.ok)return{ok:false,status:'local-save-failed',message:saved.message||'Не удалось сохранить профиль. Повтор использует тот же идентификатор операции.'};response={ok:true,status:'local',row:{playerId,player:App.state.users[playerId]}};
       }
       clearPending(playerId,job.operationId);await App.writeLocalMirrors?.();return{...response,ok:true,operationId:job.operationId,credits:number(App.state?.users?.[playerId]?.credits,response?.row?.player_json?.credits)};
@@ -74,7 +74,7 @@
   const renderPlayerBefore138=Configurator.renderPlayerEditor.bind(Configurator);
   Configurator.renderPlayerEditor=function(raw){
     const user=normalizePlayerProfileV2(raw),base=renderPlayerBefore138(user);if(String(user.role||'player').toLowerCase()==='gm')return base;
-    const panel=`<section class="credit-grant-v138" data-credit-player-v138="${safe(user.id)}"><div class="section-title">Выдать деньги персонажу</div><div class="row"><input class="input" type="number" min="1" step="1" data-credit-amount-v138 placeholder="Сумма"/><button class="secondary" type="button" data-credit-grant-v138="${safe(user.id)}">ДОБАВИТЬ ДЕНЬГИ</button></div><div class="small-note">Начисление выполняется отдельной идемпотентной операцией и не зависит от сохранения всей формы.</div></section>`;
+    const panel=`<section class="credit-grant-v138" data-credit-player-v138="${safe(user.id)}"><div class="section-title">Изменить деньги персонажа</div><div class="row"><input class="input" type="number" step="1" data-credit-amount-v138 placeholder="Сумма"/><button class="secondary" type="button" data-credit-grant-v138="${safe(user.id)}">ДОБАВИТЬ ДЕНЬГИ</button></div><div class="small-note">Положительная сумма добавляет деньги, отрицательная — вычитает. Баланс не может стать отрицательным. Операция выполняется отдельно от сохранения формы.</div></section>`;
     return base.replace(/(<button[^>]+type="submit"[^>]*>[^<]*(?:SAVE_PLAYER|СОХРАНИТЬ)[^<]*<\/button>)/i,panel+'$1');
   };
   const collectBefore138=Configurator.collectEntity.bind(Configurator);
@@ -83,8 +83,8 @@
   };
 
   document.addEventListener('click',async event=>{
-    const button=event.target?.closest?.('[data-credit-grant-v138]');if(!button)return;event.preventDefault();event.stopPropagation();const playerId=text(button.dataset.creditGrantV138),form=button.closest('form'),input=form?.querySelector('[data-credit-amount-v138]'),amount=integer(input?.value);button.disabled=true;
-    try{const result=await grantCredits(playerId,amount,{reason:'World Config'});if(!result.ok){Toast?.show?.(result.message||'Не удалось выдать деньги','err');return;}const user=App.state?.users?.[playerId],credits=form?.querySelector('[name="credits"]');if(credits&&user)credits.value=String(number(user.credits,0));if(input)input.value='';Toast?.show?.(`Добавлено ${amount} денег персонажу ${user?.displayName||user?.name||playerId}`,'ok');}
+    const button=event.target?.closest?.('[data-credit-grant-v138]');if(!button)return;event.preventDefault();event.stopPropagation();const playerId=text(button.dataset.creditGrantV138),form=button.closest('form'),input=form?.querySelector('[data-credit-amount-v138]'),amount=Number(input?.value);button.disabled=true;
+    try{const result=await grantCredits(playerId,amount,{reason:'World Config'});if(!result.ok){Toast?.show?.(result.message||'Не удалось выдать деньги','err');return;}const user=App.state?.users?.[playerId],credits=form?.querySelector('[name="credits"]');if(credits&&user)credits.value=String(number(user.credits,0));if(input)input.value='';Toast?.show?.(`${amount<0?'Списано':'Добавлено'} ${Math.abs(amount)} денег ${amount<0?'у персонажа':'персонажу'} ${user?.displayName||user?.name||playerId}`,'ok');}
     finally{button.disabled=false;}
   },true);
 
