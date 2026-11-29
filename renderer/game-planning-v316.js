@@ -12,13 +12,26 @@ root.GRPGGamePlanningV316={create(B){
  const session=()=>data?.sessions.find(s=>s.id===selected)||null;
  const task=id=>data?.tasks.find(t=>t.id===id);
  const label=s=>({poll:s.voteUntil&&Date.parse(s.voteUntil)<=Date.now()?'Голосование завершено':'Выбор даты',priority:'Подтверждение состава',open:'Открытая запись',closed:'Запись закрыта',completed:'Встреча завершена',cancelled:'Игра отменена'}[s.status]);
- async function call(route,body,query){const r=await B.call(route,body,query);if(r?.ok===false){const e=Error(r.message||'Запрос отклонён');e.code=r.code;throw e;}return r;}
+ async function call(route,body,query,options){const r=await B.call(route,body,query,options);if(r?.ok===false){const e=Error(r.message||'Запрос отклонён');e.code=r.code;throw e;}return r;}
  async function refresh(force=false){
-  const key=B.identity();if(!key)return;if(loading)return loading;
-  if(identity!==key){identity=key;data=null;drafts.clear();approvalDrafts.clear();selected=nextId||'';render();}
-  loading=(async()=>{try{const result=await call('state',null,{since:force?'':data?.revision||''});if(B.identity()!==key)return;
-   if(!result.unchanged){if(data)for(const prior of data.sessions){if(result.sessions.find(s=>s.id===prior.id)?.version!==prior.version){drafts.delete(prior.id);approvalDrafts.delete(prior.id);}}data=result;if(nextId){selected=nextId;nextId='';}if(!selected)selected=data.sessions.find(s=>!['completed','cancelled'].includes(s.status))?.id||data.sessions[0]?.id||'';render();}lastError='';
-  }catch(e){lastError=e.message;render();}finally{loading=null;}})();return loading;
+  const key=B.identity();if(!key)return;
+  if(loading&&loading.key===key&&!force)return loading.promise;
+  const previous=loading,job={key,controller:new AbortController()};loading=job;previous?.cancel?.();
+  if(identity!==key){identity=key;data=null;drafts.clear();approvalDrafts.clear();selected=nextId||'';lastError='';}
+  if(force)lastError='';if(!data)render();
+  let timer;
+  const deadline=new Promise((resolve,reject)=>{
+   job.cancel=()=>{job.controller.abort();reject(Error('Запрос заменён'));};
+   timer=setTimeout(()=>{job.controller.abort();reject(Error('Сервер не ответил вовремя. Нажмите «Обновить», чтобы повторить загрузку встреч.'));},Number(B.stateTimeoutMs)||12000);
+  });
+  job.promise=(async()=>{try{
+   const result=await Promise.race([call('state',null,{since:force?'':data?.revision||''},{signal:job.controller.signal}),deadline]);
+   if(loading!==job||B.identity()!==key)return;
+   if(!result||(!result.unchanged&&![result.sessions,result.tasks,result.players].every(Array.isArray))||(result.unchanged&&!data))throw Error('Сервер вернул неполные данные встреч. Нажмите «Обновить».');
+   if(!result.unchanged){if(data)for(const prior of data.sessions){if(result.sessions.find(s=>s.id===prior.id)?.version!==prior.version){drafts.delete(prior.id);approvalDrafts.delete(prior.id);}}data=result;if(nextId){selected=nextId;nextId='';}if(!selected)selected=data.sessions.find(s=>!['completed','cancelled'].includes(s.status))?.id||data.sessions[0]?.id||'';}
+   lastError='';render();
+  }catch(e){if(loading!==job||B.identity()!==key)return;lastError=e.message;render();}
+  finally{clearTimeout(timer);if(loading===job)loading=null;}})();return job.promise;
  }
  async function send(action,body={}){
   if(busy)throw Error('Дождитесь предыдущего действия');const key=B.identity();if(!key)throw Error('Войдите персонажем');busy=true;
@@ -47,11 +60,12 @@ root.GRPGGamePlanningV316={create(B){
   const place=overlay?.querySelector('[data-gp-overlay-root]')||B.root();if(!place)return;
   if(!host?.isConnected||host.parentNode!==place){host=place.querySelector(':scope>.game-planning-v316');if(!host){host=document.createElement('section');host.className='game-planning-v316';place.prepend(host);}}
   if(!data){host.innerHTML=`<h2>Следующая встреча</h2><p role="status">${esc(lastError||'Загрузка встреч…')}</p><button class="secondary" data-refresh>Обновить</button>`;host.querySelector('[data-refresh]').onclick=()=>refresh(true);return;}
-  const paint=()=>{host.innerHTML=`<div class="gp-head"><div><div class="eyebrow">Организация игр</div><h2>Следующая встреча</h2><small>Реальные календарные даты · ${esc(localZone())}</small></div>${data.dm?'<button class="primary" data-create="">Запланировать игру</button>':''}</div><nav class="gp-tabs" aria-label="Планирование"><button class="secondary ${tab==='missions'?'active':''}" data-tab="missions">1. Задания</button><button class="secondary ${tab==='poll'?'active':''}" data-tab="poll">2. Подходящие даты</button><button class="secondary ${tab==='signup'?'active':''}" data-tab="signup">3. Запись на игру</button></nav>${tab!=='missions'?selector():''}<div data-gp-view>${tab==='missions'?cards():tab==='poll'?poll(session()):signup(session())}</div><p data-gp-status role="status">${esc(lastError)}</p>`;bind();root.GRPGCheckboxPickerV172?.enhance(host);};
+  const paint=()=>{host.innerHTML=`<div class="gp-head"><div><div class="eyebrow">Организация игр</div><h2>Следующая встреча</h2><small>Реальные календарные даты · ${esc(localZone())}</small></div><div class="gp-actions"><button class="secondary" data-refresh>Обновить</button>${data.dm?'<button class="primary" data-create="">Запланировать игру</button>':''}</div></div><nav class="gp-tabs" aria-label="Планирование"><button class="secondary ${tab==='missions'?'active':''}" data-tab="missions">1. Задания</button><button class="secondary ${tab==='poll'?'active':''}" data-tab="poll">2. Подходящие даты</button><button class="secondary ${tab==='signup'?'active':''}" data-tab="signup">3. Запись на игру</button></nav>${tab!=='missions'?selector():''}<div data-gp-view>${tab==='missions'?cards():tab==='poll'?poll(session()):signup(session())}</div><p data-gp-status role="status">${esc(lastError)}</p>`;bind();root.GRPGCheckboxPickerV172?.enhance(host);};
   if(root.GRPGFocusKeeperV183)root.GRPGFocusKeeperV183.run(paint,'planning:'+identity+':'+tab+':'+selected);else paint();
  }
  async function act(action,extra={}){const s=session();try{await send(action,{sessionId:s.id,version:s.version,editVersion:s.editVersion,...extra});}catch(e){const status=host?.querySelector('[data-gp-status]');if(status)status.textContent=e.message;}}
  function bind(){
+  host.querySelector('[data-refresh]')?.addEventListener('click',()=>refresh(true));
   const approve=host.querySelector('[data-approve]'),draft=approvalDrafts.get(selected);if(approve&&draft){if([...approve.elements.optionId.options].some(o=>o.value===draft.optionId))approve.elements.optionId.value=draft.optionId;if(approve.elements.confirmUntil)approve.elements.confirmUntil.value=draft.confirmUntil;}approve?.addEventListener('input',()=>approvalDrafts.set(selected,{optionId:approve.elements.optionId.value,confirmUntil:approve.elements.confirmUntil?.value||''}));
   host.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;render();});
   host.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>{selected=b.dataset.open;tab=session()?.status==='poll'?'poll':'signup';render();});
@@ -84,7 +98,7 @@ root.GRPGGamePlanningV316={create(B){
  function reschedule(s){const box=dialog('Изменить дату игры',`<form><label class="gp-field">Новая дата (${esc(localZone())})<input type="datetime-local" name="start" required></label><label class="gp-field">Повторно подтвердить участие до<input type="datetime-local" name="deadline" required></label><p>Места участников сохранятся до нового срока. Участие потребуется подтвердить заново.</p><button class="primary" type="submit">Перенести и уведомить</button></form>`);
   box.querySelector('form').onsubmit=async e=>{e.preventDefault();const button=e.target.querySelector('button');button.disabled=true;try{await send('reschedule',{sessionId:s.id,version:s.version,editVersion:s.editVersion,start:iso(e.target.elements.start.value),confirmUntil:iso(e.target.elements.deadline.value)});box.close();box.remove();tab='signup';render();}catch(error){box.querySelector('[data-status]').textContent=error.message;}finally{button.disabled=false;}};
  }
- function mount(){const place=B.root();if(!B.identity()){host?.remove();host=null;data=null;identity='';return;}if(!place)return;if(identity&&identity!==B.identity()){data=null;drafts.clear();approvalDrafts.clear();host?.remove();host=null;}const legacy=place.querySelector('.web-task-board,.task-board');if(legacy&&!legacy.closest('[data-planning-legacy]')){const details=document.createElement('details');details.dataset.planningLegacy='';details.className='gp-legacy';details.innerHTML='<summary>Описание и прогресс заданий кампании</summary>';legacy.before(details);details.append(legacy);}if(!host?.isConnected||host.parentNode!==(overlay?.querySelector('[data-gp-overlay-root]')||place))render();if(identity!==B.identity()||!data)refresh();}
+ function mount(){const place=B.root();if(!B.identity()){const pending=loading;loading=null;pending?.cancel?.();host?.remove();host=null;data=null;identity='';return;}if(!place)return;if(identity&&identity!==B.identity()){data=null;drafts.clear();approvalDrafts.clear();host?.remove();host=null;}const legacy=place.querySelector('.web-task-board,.task-board');if(legacy&&!legacy.closest('[data-planning-legacy]')){const section=document.createElement('section');section.dataset.planningLegacy='';section.className='gp-legacy';section.innerHTML='<h2>Описание и прогресс заданий кампании</h2>';legacy.before(section);section.append(legacy);}if(!host?.isConnected||host.parentNode!==(overlay?.querySelector('[data-gp-overlay-root]')||place))render();if(identity!==B.identity()||!data)refresh();}
  async function openSession(id){nextId=id;selected=id;tab='signup';B.showTasks?.();mount();await refresh(true);if(!data?.sessions.some(s=>s.id===id)){lastError='Встреча недоступна текущему персонажу';}else tab=session()?.status==='poll'?'poll':'signup';render();}
  async function openTask(id){if(overlay){overlay.close();overlay.remove();}overlay=dialog('Планирование задания','<div data-gp-overlay-root></div>');overlay.addEventListener('close',()=>{overlay=null;host=null;mount();});host=null;await refresh(true);render();const s=data?.sessions.filter(s=>s.taskId===id&&!['cancelled','completed'].includes(s.status)).sort((a,b)=>b.created-a.created)[0];if(s){selected=s.id;tab=s.status==='poll'?'poll':'signup';render();}else if(data?.dm&&task(id))editor(null,id);else{lastError='Сначала сохраните задание на сервере и обновите встречи';render();}}
  setInterval(()=>{if(!document.hidden&&(overlay||B.root()))refresh();},15000);

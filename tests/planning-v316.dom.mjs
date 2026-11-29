@@ -9,6 +9,8 @@ try{
  run('renderer/checkbox-picker-v172.js');run('renderer/game-planning-v316.js');
  const api=w.GRPGGamePlanningV316.create({root:()=>w.document.getElementById('tasks'),identity:()=>who,campaign:()=> 'story',players:()=>data.players,async call(route,body){calls.push({route,body});if(route==='state'){return JSON.parse(JSON.stringify({...data,revision:String(revision),dm:who==='gm',playerId:who}));}if(receipts.has(body.operation))return receipts.get(body.operation);switch(body.action){case 'vote':s().myVote={...s().myVote,answered:true,dates:body.dates};break;case 'approve':s().start=s().options.find(o=>o.id===body.optionId).at;s().status='open';break;case 'join':s().roster=[{player:who,status:'confirmed',version:s().version}];break;case 'reschedule':s().version++;s().status='priority';s().start=body.start;s().invited=['p'];s().confirmUntil=body.confirmUntil;s().history=[{start:at(2)}];s().roster=[{player:'p',status:'reserved',version:s().version}];break;case 'create':break;}revision++;const result={ok:true,id:'game',version:s().version};receipts.set(body.operation,result);if(loseReply){loseReply=false;throw Error('Response lost');}return result;},openTask(){},showTasks(){}});
  api.mount();await wait();assert.equal(w.document.querySelectorAll('[data-planning-legacy]').length,1);
+ assert.equal(w.document.querySelector('[data-planning-legacy]').tagName,'SECTION','task description cannot collapse');
+ assert.equal(w.document.querySelector('[data-planning-legacy] summary'),null);
  w.document.querySelector('[data-open]').click();let dates=w.document.querySelector('[data-availability]');assert(w.document.querySelector('.checkbox-picker-v172'));for(const o of dates.options)o.selected=true;dates.dispatchEvent(new w.Event('change'));await api.refresh(true);assert.equal(w.document.querySelector('[data-availability]').selectedOptions.length,2,'polling retains all selected date drafts');
  loseReply=true;w.document.querySelector('[data-vote]').click();await wait();assert.match(w.document.querySelector('[data-gp-status]').textContent,/Response lost/);const first=calls.filter(c=>c.body?.action==='vote').at(-1).body;assert(w.localStorage.length);w.document.querySelector('[data-vote]').click();await wait();const retry=calls.filter(c=>c.body?.action==='vote').at(-1).body;assert.equal(retry.operation,first.operation,'lost response retry reuses receipt operation');assert.equal(w.localStorage.length,0);assert.equal(s().myVote.dates.length,2);assert.equal(s().roster.length,0);
  who='gm';api.mount();await wait();w.document.querySelector('[data-tab="poll"]').click();const approval=w.document.querySelector('[data-approve]');approval.elements.optionId.value='b';approval.dispatchEvent(new w.Event('input',{bubbles:true}));await api.refresh(true);assert.equal(w.document.querySelector('[data-approve]').elements.optionId.value,'b','DM decision survives polling');w.document.querySelector('[data-approve]').dispatchEvent(new w.Event('submit',{cancelable:true}));await wait();assert.equal(s().status,'open');
@@ -18,5 +20,33 @@ try{
  s().status='completed';await api.refresh(true);w.document.querySelector('[data-continue]').click();modal=w.document.querySelector('.gp-dialog-v316');assert(modal.querySelector('[name=continuation]').checked);const before=calls.filter(c=>c.route==='mutate').length;modal.dispatchEvent(new w.Event('cancel'));await wait();assert.equal(calls.filter(c=>c.route==='mutate').length,before);
  await api.openTask('task');await wait();w.document.querySelector('[data-gp-overlay-root]').closest('dialog').querySelector('[data-close]').click();await wait();assert.equal(w.document.querySelectorAll('#tasks>.game-planning-v316').length,1,'overlay closing does not duplicate board');
  who='';api.mount();assert.equal(w.document.querySelectorAll('#tasks>.game-planning-v316').length,0,'logout removes private planning UI');
+ // A transport that never settles must neither lock Refresh nor leak late state.
+ const loadHost=w.document.createElement('div');w.document.body.append(loadHost);
+ let loadIdentity='p',attempts=0,late,firstSignal;
+ const state=()=>JSON.parse(JSON.stringify({...data,playerId:loadIdentity,revision:'fresh',dm:false}));
+ const loadApi=w.GRPGGamePlanningV316.create({root:()=>loadHost,identity:()=>loadIdentity,campaign:()=> 'story',stateTimeoutMs:20,
+   call(route,body,query,options){attempts++;if(attempts===1){firstSignal=options.signal;return new Promise(resolve=>{late=resolve;});}return Promise.resolve(state());}});
+ loadApi.mount();await new Promise(resolve=>setTimeout(resolve,40));
+ assert.match(loadHost.textContent,/Сервер не ответил вовремя/);assert(firstSignal.aborted);
+ loadHost.querySelector('[data-refresh]').click();await wait();assert(loadHost.querySelector('.gp-tabs'));assert.equal(attempts,2);
+ late({...state(),tasks:[{id:'stale',title:'STALE TIMEOUT DATA'}]});await wait();assert(!loadHost.textContent.includes('STALE TIMEOUT DATA'));
+ loadIdentity='';loadApi.mount();
+ // A forced retry supersedes an active request immediately, before its deadline.
+ let swapIdentity='p',pending=[],swapCalls=0;
+ const swapApi=w.GRPGGamePlanningV316.create({root:()=>loadHost,identity:()=>swapIdentity,campaign:()=> 'story',stateTimeoutMs:1000,
+   call(route,body,query,options){swapCalls++;return new Promise(resolve=>pending.push({resolve,signal:options.signal}));}});
+ swapApi.mount();const forced=swapApi.refresh(true);assert.equal(swapCalls,2);assert(pending[0].signal.aborted);
+ pending[1].resolve({...state(),playerId:'p'});await forced;
+ pending[0].resolve({...state(),tasks:[{id:'stale',title:'STALE RETRY DATA'}]});await wait();assert(!loadHost.textContent.includes('STALE RETRY DATA'));
+ // Changing viewer starts its own request even while the former request is pending.
+ const oldRefresh=swapApi.refresh();swapIdentity='q';swapApi.mount();assert.equal(swapCalls,4);assert(pending[2].signal.aborted);
+ pending[3].resolve({...state(),playerId:'q'});await wait();pending[2].resolve({...state(),playerId:'p'});await oldRefresh;
+ assert(loadHost.querySelector('.gp-tabs'));swapIdentity='';swapApi.mount();
+ // Invalid/unchanged-without-cache responses report an error, then recover cleanly.
+ let invalidIdentity='p',valid=false;
+ const invalidApi=w.GRPGGamePlanningV316.create({root:()=>loadHost,identity:()=>invalidIdentity,campaign:()=> 'story',call:async()=>valid?state():{ok:true,unchanged:true}});
+ invalidApi.mount();await wait();assert.match(loadHost.textContent,/неполные данные/);valid=true;
+ await invalidApi.refresh(true);assert(loadHost.querySelector('.gp-tabs'));assert(!loadHost.textContent.includes('неполные данные'));
+ invalidIdentity='';invalidApi.mount();
  console.log('PASS v316 real shared DOM: tabs, checkbox multi-dates, poll draft preservation, lost response receipt retry, approval, explicit enrollment, reschedule/reconfirmation, cancel, overlay and logout');
 }finally{await w.happyDOM.close();}

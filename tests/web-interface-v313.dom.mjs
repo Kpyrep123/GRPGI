@@ -36,6 +36,11 @@ try {
     systems: {SYSTEMS: [{id: 's', name: 'System', planetIds: ['home'], visibility: {playerIds: ['p']}}]}
   }, state_json: {}}, [], [], null);
   bindGlobalEvents();
+  // Real planning bridge must propagate cancellation through the actual web fetch.
+  const originalFetch=w.fetch,controller=new w.AbortController();let signal;
+  w.fetch=(url,options)=>{signal=options.signal;return new Promise((resolve,reject)=>signal.addEventListener('abort',()=>reject(new Error('planning fetch aborted')),{once:true}));};
+  const planningRequest=w.GRPGGamePlanningBridgeV316.call('state',null,{}, {signal:controller.signal});
+  assert.equal(signal,controller.signal);const aborted=assert.rejects(planningRequest,/planning fetch aborted/);controller.abort();await aborted;w.fetch=originalFetch;
   run(read('web-interface-v313.js'));
   const api = w.GRPGWebUIV313;
   run(read('web-interface-v313.js'));
