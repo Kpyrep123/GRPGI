@@ -26,7 +26,7 @@ root.GRPGGamePlanningV316={create(B){
    timer=setTimeout(()=>{job.controller.abort();reject(Error('Сервер не ответил вовремя. Нажмите «Обновить», чтобы повторить загрузку встреч.'));},Number(B.stateTimeoutMs)||12000);
   });
   job.promise=(async()=>{try{
-   const result=await Promise.race([call('state',null,{since:force?'':data?.revision||'',history:tab==='manage'?'1':''},{signal:job.controller.signal}),deadline]);
+   const result=await Promise.race([call('state',null,{since:force?'':data?.revision||'',history:tab==='manage'?'1':'',taskPolls:'1'},{signal:job.controller.signal}),deadline]);
    if(loading!==job||B.identity()!==key)return;
    if(!result||(!result.unchanged&&![result.sessions,result.tasks,result.players].every(Array.isArray))||(result.unchanged&&!data))throw Error('Сервер вернул неполные данные встреч. Нажмите «Обновить».');
    if(!result.unchanged){if(data)for(const prior of data.sessions){if(result.sessions.find(s=>s.id===prior.id)?.version!==prior.version){drafts.delete(prior.id);approvalDrafts.delete(prior.id);}}data=result;if(nextId){selected=nextId;nextId='';}if(!selected)selected=data.sessions.find(s=>!['completed','cancelled'].includes(s.status))?.id||data.sessions[0]?.id||'';}

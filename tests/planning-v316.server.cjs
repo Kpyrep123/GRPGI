@@ -14,7 +14,7 @@ let world={tasks:{TASK_LIST:[{id:'task',title:'Test mission',status:'open',visib
 db.prepare('INSERT INTO campaign_snapshots VALUES(?,?,?,?)').run('world','main',JSON.stringify(world),'{}');
 for(const id of ['gm','p','q','r','outside'])db.prepare('INSERT INTO campaign_players VALUES(?,?,?,?,?)').run(id,'main',id,JSON.stringify({id,name:id,role:id==='gm'?'gm':'player',campaignIds:id==='outside'?[]:['story']}),'');
 social.bootstrap({app,next(){}});api.bootstrap({app,next(){}});
-const state=(user='gm',since)=>api.state(ev(user,{}, {logicalCampaign:'story',since}));
+const state=(user='gm',since)=>api.state(ev(user,{}, {logicalCampaign:'story',since,taskPolls:'1'}));
 const action=(user,body={},operation=crypto.randomUUID(),a=app)=>api.mutate(ev(user,{logicalCampaign:'story',operation,...body},{},a));
 const at=offset=>new Date(now+offset).toISOString(),opts=()=>[{id:'a',at:at(86400000)},{id:'b',at:at(172800000)}];
 const create=(extra={},operation)=>action('gm',{action:'create',taskId:'task',capacity:1,options:opts(),...extra},operation);
@@ -113,6 +113,7 @@ try{
  const newPollOp=crypto.randomUUID(),pollCreated=pick(undefined,{},newPollOp);assert(pollCreated.ok);assert.deepEqual(pick(undefined,{},newPollOp),pollCreated);
  const pollFor=(user='gm',id=pollCreated.id)=>state(user).sessions.find(s=>s.id===id);
  let choicePoll=pollFor();assert.equal(choicePoll.kind,'task-poll');
+ const legacyView=api.state(ev('p',{}, {logicalCampaign:'story'}));assert(legacyView.sessions.every(s=>s.kind!=='task-poll'&&s.myVote),'older clients receive only ordinary meeting records');
  const privateView=state('p');assert.equal(pollFor('p').taskIds.length,2);assert(!JSON.stringify(privateView).includes('secretChoice'));assert(!JSON.stringify(privateView).includes('PRIVATE-CANDIDATE-TITLE'));
  assert.equal(pollFor('r').taskIds.length,1);assert.throws(()=>pollFor('outside'),/Кампания/);
  const taskA=privateView.tasks.find(t=>t.id==='choiceA');assert.equal(taskA.classification,'main');assert.equal(taskA.difficulty,'3');assert.equal(taskA.taskKinds[0],'recon');
@@ -140,11 +141,11 @@ try{
  world.tasks.TASK_LIST.push({id:'orphanTask',title:'Archived task',status:'open',visibility:{playerIds:['p'],campaignIds:['story']}});writeTasks();
  const orphanResult=action('gm',{action:'create',taskId:'orphanTask',capacity:1,options:opts()});assert(orphanResult.ok);
  world.tasks.TASK_LIST=world.tasks.TASK_LIST.filter(t=>t.id!=='orphanTask');writeTasks();
- assert(!state('gm').sessions.some(s=>s.id===orphanResult.id));const orphan=api.state(ev('gm',{}, {logicalCampaign:'story',history:'1'})).sessions.find(s=>s.id===orphanResult.id);assert(orphan);assert(command('gm',orphan,'delete').ok);
+ assert(!state('gm').sessions.some(s=>s.id===orphanResult.id));const orphan=api.state(ev('gm',{}, {logicalCampaign:'story',history:'1',taskPolls:'1'})).sessions.find(s=>s.id===orphanResult.id);assert(orphan);assert(command('gm',orphan,'delete').ok);
  // The DM can manage older records beyond the normal 20-record history window.
  const archiveIds=[];for(let i=0;i<24;i++){const id=pick(['choiceA','choiceB']).id;archiveIds.push(id);assert(command('gm',pollFor('gm',id),'closeTaskPoll').ok);}
- const management=api.state(ev('gm',{}, {logicalCampaign:'story',history:'1'}));assert(archiveIds.every(id=>management.sessions.some(s=>s.id===id)));assert(state('gm').sessions.filter(s=>archiveIds.includes(s.id)).length<=20);
- assert(api.state(ev('p',{}, {logicalCampaign:'story',history:'1'})).sessions.filter(s=>archiveIds.includes(s.id)).length<=20,'players cannot enable the full maintenance archive');
+ const management=api.state(ev('gm',{}, {logicalCampaign:'story',history:'1',taskPolls:'1'}));assert(archiveIds.every(id=>management.sessions.some(s=>s.id===id)));assert(state('gm').sessions.filter(s=>archiveIds.includes(s.id)).length<=20);
+ assert(api.state(ev('p',{}, {logicalCampaign:'story',history:'1',taskPolls:'1'})).sessions.filter(s=>archiveIds.includes(s.id)).length<=20,'players cannot enable the full maintenance archive');
  for(const id of archiveIds){const archived=management.sessions.find(s=>s.id===id);assert(command('gm',archived,'delete').ok);}
  assert.equal(db.prepare('SELECT worldJson FROM campaign_snapshots').get().worldJson,JSON.stringify(world),'ballots/deletions never write task content');
  world.tasks.TASK_LIST=originalTaskList;writeTasks();
