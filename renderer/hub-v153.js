@@ -26,7 +26,7 @@
   }
   let builder=null,builderResizeObserver=null;
   function closeBuilder(){if(builder?.saving)return;document.querySelectorAll('.hub-authoring-v156').forEach(n=>n.remove());builderResizeObserver?.disconnect();builderResizeObserver=null;document.getElementById('hub-builder-v153')?.remove();document.body.classList.remove('hub-builder-open-v153');if(builder)App.uiHoverLock=Boolean(builder.previousHoverLock);builder=null;}
-  function openBuilder(planet){if(!planet)return;builder={planet,hub:asHub(planet),baseHub:copy(PLANETS[planet.id]?.hub||null),mapId:'',selectedId:'',view:{scale:1,x:0,y:0,fit:true},previousHoverLock:Boolean(App.uiHoverLock)};builder.mapId=builder.hub.defaultMapId||builder.hub.maps[0].id;App.uiHoverLock=true;document.body.classList.add('hub-builder-open-v153');drawBuilder();}
+  function openBuilder(planet){if(!planet)return;builder={planet,hub:asHub(planet),baseHub:copy(PLANETS[planet.id]?.hub||null),npcPortraitDrafts:{},npcPortraitBases:{},mapId:'',selectedId:'',view:{scale:1,x:0,y:0,fit:true},previousHoverLock:Boolean(App.uiHoverLock)};builder.mapId=builder.hub.defaultMapId||builder.hub.maps[0].id;App.uiHoverLock=true;document.body.classList.add('hub-builder-open-v153');drawBuilder();}
   const PREFABS155=[
     {id:'decor',kind:'asset',type:'decor',name:'Ассет',width:100,height:80},
     {id:'door',kind:'asset',type:'door',name:'Дверь',width:100,height:30,blockMovement:true},
@@ -47,17 +47,20 @@
     builder.hub.prefabs=Array.isArray(builder.planet.hub?.prefabs)?copy(builder.planet.hub.prefabs):[];
     builder.hub.maps.forEach(m=>{m.walls ||= [];m.objects=m.objects||[];(m.spawnPoints||[]).forEach(s=>{if(!m.objects.some(o=>o.type==='spawn'&&o.id===s.id))m.objects.push({id:s.id,name:s.name||'Вход',type:'spawn',kind:'asset',x:s.x-20,y:s.y-20,width:40,height:40});});m.objects.forEach(o=>o.kind=kind155(o));syncSpawns155(m);});
   }
-  function checkpoint155(){builder.history.push(copy(builder.hub));if(builder.history.length>50)builder.history.shift();builder.future=[];}
-  function undo155(redo=false){const from=redo?builder.future:builder.history,to=redo?builder.history:builder.future;if(!from.length)return;to.push(copy(builder.hub));builder.hub=from.pop();drawBuilder();}
+  function checkpoint155(){builder.history.push({hub:copy(builder.hub),npcPortraitDrafts:copy(builder.npcPortraitDrafts),npcPortraitBases:copy(builder.npcPortraitBases)});if(builder.history.length>50)builder.history.shift();builder.future=[];}
+  function undo155(redo=false){const from=redo?builder.future:builder.history,to=redo?builder.history:builder.future;if(!from.length)return;to.push({hub:copy(builder.hub),npcPortraitDrafts:copy(builder.npcPortraitDrafts),npcPortraitBases:copy(builder.npcPortraitBases)});const snapshot=from.pop();builder.hub=snapshot.hub;builder.npcPortraitDrafts=snapshot.npcPortraitDrafts;builder.npcPortraitBases=snapshot.npcPortraitBases;drawBuilder();}
   function field155(label,key,value,type='text'){return '<label>'+safe(label)+'</label><input class="input" data-prop="'+safe(key)+'" type="'+type+'" value="'+safe(value??'')+'">';}
   function select155(label,key,value,rows,empty='Не выбрано'){return '<label>'+safe(label)+'</label><select class="select" data-prop="'+key+'"><option value="">'+empty+'</option>'+rows.map(r=>'<option value="'+safe(r.id)+'" '+(r.id===value?'selected':'')+'>'+safe(r.name||r.displayName||r.id)+'</option>').join('')+'</select>';}
+  function npcRows333(){return Object.values(NPCS).map(npc=>({...npc,emotionPortraits:builder.npcPortraitDrafts[npc.id]??npc.emotionPortraits}));}
+  function npcPortraitMarkup333(id){const npc=NPCS[id];if(!npc)return '';const portraits=builder.npcPortraitDrafts[id]??npc.emotionPortraits??{};return '<section class="npc-emotions-v333"><h4>Портреты и эмоции</h4><p>Общие для НПС «'+safe(npc.name)+'» во всех диалогах. Записываются при сохранении хаба.</p>'+Object.entries(C.emotions333).map(([emotion,name])=>{const image=C.npcPortrait({...npc,emotionPortraits:portraits},emotion);return '<div><b>'+safe(name)+'</b>'+(image?'<img src="'+safe(image)+'" alt="'+safe(name)+'">':'<small>Нет портрета</small>')+'<button type="button" data-pick-emotion="'+emotion+'">Загрузить / заменить</button><button type="button" data-clear-emotion="'+emotion+'" '+(!portraits[emotion]?'disabled':'')+'>Удалить</button></div>';}).join('')+'</section>';}
+  function setNpcPortrait333(id,emotion,image){if(!builder||!NPCS[id])return;checkpoint155();if(!(id in builder.npcPortraitBases))builder.npcPortraitBases[id]=copy(NPCS[id].emotionPortraits||null);builder.npcPortraitDrafts[id] ||= copy(NPCS[id].emotionPortraits||{});if(image)builder.npcPortraitDrafts[id][emotion]=image;else delete builder.npcPortraitDrafts[id][emotion];drawBuilder();}
   function inspector155(map,o){
     const wall=(map.walls||[]).find(w=>w.id===builder.selectedWallId);if(wall)return '<div class="scene-inspector-head-v104"><b>СТЕНА</b></div><div class="hub-form-v153">'+field155('Название','wall.name',wall.name||'Стена')+field155('Толщина (1–80 px)','wall.thickness',wall.thickness,'number')+'<label><input type="checkbox" data-wall-bool="blockMovement" '+(wall.blockMovement!==false?'checked':'')+'> Блокировать движение</label><label><input type="checkbox" data-wall-bool="blockSight" '+(wall.blockSight!==false?'checked':'')+'> Блокировать обзор</label><p>Перетащите стену для перемещения. Shift при перетаскивании — копия. Delete — удалить.</p><button class="secondary" data-duplicate-wall>ДУБЛИКАТ</button><button class="danger" data-delete-wall>УДАЛИТЬ</button></div>';
     const flags=A.flags(builder.hub),items=Object.values(EQUIPMENT).filter(i=>i.type!=='stock');
     const multi=(label,key,values,rows)=>'<label>'+label+'</label><select class="select" multiple size="5" data-multi="'+key+'">'+rows.map(r=>'<option value="'+safe(r.id)+'" '+(C.ids(values).includes(r.id)?'selected':'')+'>'+safe(r.name||r.displayName||r.id)+'</option>').join('')+'</select>';
     if(!o)return '<div class="scene-inspector-head-v104"><b>КАРТА</b></div><div class="hub-form-v153">'+field155('Название карты','map.name',map.name)+select155('Начальная карта хаба','hub.defaultMapId',builder.hub.defaultMapId,builder.hub.maps)+'<label>Фон</label><button class="secondary" data-pick-background>ЗАГРУЗИТЬ ФОН</button><button class="ghost" data-clear-background>УБРАТЬ</button>'+field155('Ширина (от 640)','map.width',map.width,'number')+field155('Высота (от 420)','map.height',map.height,'number')+field155('Масштаб дистанций (20–80 px)','map.hexSize',S.size(map),'number')+field155('Ширина персонажа (8–80 px)','map.playerWidth',map.playerWidth??40,'number')+field155('Дальность обзора (пусто — из профиля)','map.visionRange',map.visionRange??'','number')+'<p>Перетащите точку входа из палитры ассетов. Инструмент «Стена»: зажмите мышь и проведите отрезок. Shift — угол кратный 30°. Туман проверяется от точки входа.</p></div>';
     const kind=C.kind(o);
-    let specific=kind==='unit'?select155('Персонаж NPC','npcId',o.npcId,Object.values(NPCS)):'';
+    let specific=kind==='unit'?select155('Персонаж НПС','npcId',o.npcId,Object.values(NPCS))+npcPortraitMarkup333(o.npcId):'';
     if(o.type==='storage')specific+=select155('Владелец','storageMode',o.storageMode||'personal',[{id:'personal',name:'Личный для каждого персонажа'},{id:'shared',name:'Общий'}])+
       field155('Вместимость в ячейках','storageCells',o.storageCells??12,'number')+
       field155('Лимит кредитов (0 — без лимита)','storageCreditLimit',o.storageCreditLimit??0,'number')+
@@ -90,7 +93,8 @@
   async function saveBuilder(){
     const current=builder;if(!current||current.saving)return {ok:false,message:'The Hub draft is unavailable or already saving'};
     document.activeElement?.blur();current.hub.maps.forEach(syncSpawns155);
-    const errors=C.validate(current.hub);
+    if(current.portraitUploads333){Toast.show('Дождитесь загрузки портрета НПС.','info');return {ok:false,message:'Дождитесь загрузки портрета НПС.'};}
+    const errors=C.validate(current.hub,{npcs:Object.values(NPCS)});
     for(const object of current.hub.maps.flatMap(map=>map.objects).filter(object=>object.type==='storage')){
       const cells=Number(object.storageCells??12),limit=Number(object.storageCreditLimit??0);
       if(!Number.isInteger(cells)||cells<1||cells>10000||!Number.isFinite(limit)||limit<0||limit>Number.MAX_SAFE_INTEGER/10000)
@@ -100,15 +104,18 @@
     const live=PLANETS[current.planet.id];
     if(!live){Toast.show('Планета удалена. Черновик хаба остаётся открыт.','err');return {ok:false,message:'The planet was deleted. The Hub draft remains open.'};}
     if(JSON.stringify(live.hub||null)!==JSON.stringify(current.baseHub)){Toast.show('Хаб изменён извне. Сохранение отменено, чтобы не перезаписать изменения. Черновик остаётся открыт.','err');return {ok:false,message:'The Hub changed externally. Saving was cancelled; the draft remains open.'};}
-    const previous={hub:copy(live.hub||null),locationType:live.locationType};
+    const changedNpcs=Object.keys(current.npcPortraitDrafts);
+    const checkNpcs=()=>{for(const id of changedNpcs)if(!NPCS[id]||JSON.stringify(NPCS[id].emotionPortraits||null)!==JSON.stringify(current.npcPortraitBases[id]))throw Error('Портреты НПС изменены извне. Черновик остаётся открыт.');};
+    try{checkNpcs();}catch(error){Toast.show(error.message,'err');return {ok:false,message:error.message};}
+    const previous={hub:copy(live.hub||null),locationType:live.locationType,npcs:Object.fromEntries(changedNpcs.map(id=>[id,copy(NPCS[id].emotionPortraits||null)]))};
     current.saving=true;const node=document.getElementById('hub-builder-v153');node.inert=true;
     try{
       await uploadLegacyHubMedia(current.hub,current.planet.id);
       const target=PLANETS[current.planet.id];if(!target||JSON.stringify(target.hub||null)!==JSON.stringify(current.baseHub))throw new Error('Хаб изменился во время сохранения. Черновик сохранён в редакторе.');
-      target.hub=copy(current.hub);target.locationType='hub';
-      const result=await Configurator.persistAll('Хаб сохранён',{worldSections:['planets']});
+      checkNpcs();target.hub=copy(current.hub);target.locationType='hub';for(const id of changedNpcs)NPCS[id].emotionPortraits=copy(current.npcPortraitDrafts[id]);
+      const result=await Configurator.persistAll('Хаб сохранён',{worldSections:changedNpcs.length?['planets','npcs']:['planets']});
       if(!result?.ok){
-        if(result?.localSaved){current.baseHub=copy(current.hub);throw new Error('Хаб записан локально, но облако не подтверждено. Повторите сохранение.');}
+        if(result?.localSaved){current.baseHub=copy(current.hub);for(const id of changedNpcs)current.npcPortraitBases[id]=copy(current.npcPortraitDrafts[id]);throw new Error('Хаб записан локально, но облако не подтверждено. Повторите сохранение.');}
         throw new Error(result?.message||'Не удалось сохранить хаб');
       }
       current.saving=false;closeBuilder();Configurator.render();return {ok:true};
@@ -116,6 +123,7 @@
       if(current.baseHub===undefined||JSON.stringify(current.baseHub)!==JSON.stringify(current.hub)){
         const target=PLANETS[current.planet.id];if(target&&JSON.stringify(target.hub)===JSON.stringify(current.hub)){if(previous.hub===null)delete target.hub;else target.hub=previous.hub;target.locationType=previous.locationType;}
       }
+      for(const id of changedNpcs)if(NPCS[id]&&JSON.stringify(current.npcPortraitBases[id])!==JSON.stringify(current.npcPortraitDrafts[id])&&JSON.stringify(NPCS[id].emotionPortraits)===JSON.stringify(current.npcPortraitDrafts[id])){if(previous.npcs[id]===null)delete NPCS[id].emotionPortraits;else NPCS[id].emotionPortraits=previous.npcs[id];}
       Toast.show(error.message,'err');return {ok:false,message:error.message};
     }finally{current.saving=false;node.inert=false;}
   }
@@ -131,9 +139,9 @@
     document.body.append(node);bindBuilder(node,map);const spawn=map.spawnPoints[0]||{x:100,y:100};S.drawFog(node.querySelector('[data-editor-fog]'),map,{...spawn,objectStates:{}},App.currentUser,true);
     node.querySelectorAll('[data-hub-object-v153]').forEach(el=>{const ob=map.objects.find(x=>x.id===el.dataset.hubObjectV153);el.classList.toggle('selected',ob.id===builder.selectedId);el.classList.add('hub-kind-'+kind155(ob));if(ob.type==='spawn')el.classList.add('hub-spawn-v155');if(ob.id===builder.selectedId&&!ob.locked){el.insertAdjacentHTML('beforeend','<i class="hub-resize-v155" data-transform="size"></i><i class="hub-rotate-v155" data-transform="rotate">↻</i>');}if(kind155(ob)==='unit'){el.classList.add('hub-unit-v156');el.style.height=el.style.width;}if(kind155(ob)==='zone'){el.style.background=ob.color||'#d6a65b';el.style.opacity='.4';if(ob.shape==='circle')el.style.borderRadius='50%';if(ob.shape==='cone')el.style.clipPath='polygon(0 50%,100% 0,100% 100%)';}});
   }
-  async function image155(stem){
+  async function image155(stem,section='planets',entityId=builder.planet.id){
     const picked=await window.electronAPI.chooseCombatMedia({kind:'image'});if(picked?.canceled)return null;const path=picked?.filePaths?.[0];if(!path)throw new Error(picked?.message||'Файл не выбран');
-    const saved=await window.electronAPI.saveWorldImageFile({filePath:path,preferredStem:stem,section:'planets',entityId:builder.planet.id});if(!saved?.ok||saved.warning)throw new Error(saved?.warning||saved?.message||'Не удалось сохранить изображение');return saved.cloudUrl||saved.url||saved.localUrl;
+    const saved=await window.electronAPI.saveWorldImageFile({filePath:path,preferredStem:stem,section,entityId});if(!saved?.ok||saved.warning)throw new Error(saved?.warning||saved?.message||'Не удалось сохранить изображение');return saved.cloudUrl||saved.url||saved.localUrl;
   }
   function bindBuilder(node,map){
     ['pointerdown','mousedown','mouseup','click','dblclick','contextmenu','wheel','keydown','keyup'].forEach(t=>node.addEventListener(t,e=>e.stopPropagation()));
@@ -216,6 +224,8 @@
     const pick=async(target,key,stem)=>{try{const image=await image155(stem);if(image){checkpoint155();target[key]=image;redraw();}}catch(e){Toast.show(e.message,'err');}};
     node.querySelector('[data-pick-background]')?.addEventListener('click',()=>pick(map,'background','hub_background'));
     node.querySelector('[data-clear-background]')?.addEventListener('click',()=>{checkpoint155();map.background='';drawBuilder();});
+    node.querySelectorAll('[data-pick-emotion]').forEach(button=>button.onclick=async()=>{const current=builder,id=selected?.npcId,emotion=button.dataset.pickEmotion;current.portraitUploads333=(current.portraitUploads333||0)+1;try{const image=await image155('npc_'+emotion,'npcs',id);if(image&&builder===current&&selected?.npcId===id)setNpcPortrait333(id,emotion,image);}catch(error){Toast.show(error.message,'err');}finally{current.portraitUploads333--;}});
+    node.querySelectorAll('[data-clear-emotion]').forEach(button=>button.onclick=()=>setNpcPortrait333(selected.npcId,button.dataset.clearEmotion,''));
     node.querySelector('[data-pick-object-image]')?.addEventListener('click',()=>pick(selected,'image','hub_asset'));
     node.querySelector('[data-import]').onclick=async()=>{try{const image=await image155('hub_prefab');if(!image)return;checkpoint155();builder.hub.prefabs.push({id:uid('prefab'),kind:'asset',type:'decor',name:'Новый ассет',image,width:100,height:100});builder.tab='asset';drawBuilder();}catch(e){Toast.show(e.message,'err');}};
     node.querySelector('[data-dialogs]').onclick=openDialogEditor;
@@ -229,7 +239,7 @@
       checkpoint155();object.assortmentPolicy=policy;drawBuilder();
     }});
   }
-  function openDialogEditor(){A.openDialogs({hub:builder.hub,items:Object.values(EQUIPMENT),npcs:Object.values(NPCS),planetId:builder.planet.id,testPlayer:App.currentUser,checkpoint:checkpoint155,onSave:saveBuilder,onClose:drawBuilder});}
+  function openDialogEditor(){A.openDialogs({hub:builder.hub,items:Object.values(EQUIPMENT),npcs:npcRows333(),planetId:builder.planet.id,testPlayer:App.currentUser,checkpoint:checkpoint155,onSave:saveBuilder,onClose:drawBuilder});}
   function boot(){
     enhanceConfigurator();
     playerRuntime=window.GRPGHubRuntimeV156.create({
