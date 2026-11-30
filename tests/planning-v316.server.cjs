@@ -102,7 +102,7 @@ try{
  // Task choice polls use one idempotent vote per player, and never leak hidden candidates.
  const originalTaskList=[...world.tasks.TASK_LIST];
  const extraTasks=[
-  {id:'choiceA',title:'Разведка',classification:'main',difficulty:'3',taskKinds:['recon'],status:'open',visibility:{playerIds:['p','q','r'],campaignIds:['story']}},
+  {id:'choiceA',title:'Разведка',classification:'main',difficulty:'3',taskKinds:['recon'],atmospheres:['dark','detective','horror'],originality:'adaptation',sourceAuthor:'Source Author',sourceWork:'Source Work',status:'open',visibility:{playerIds:['p','q','r'],campaignIds:['story']}},
   {id:'choiceB',title:'Переговоры',classification:'side',contract:true,difficulty:'2',difficultyNote:'Подготовьте документы',status:'open',visibility:{playerIds:['p','q'],campaignIds:['story']}},
   {id:'secretChoice',title:'PRIVATE-CANDIDATE-TITLE',status:'open',visibility:{playerIds:['q'],campaignIds:['story']}}
  ];
@@ -116,7 +116,8 @@ try{
  const legacyView=api.state(ev('p',{}, {logicalCampaign:'story'}));assert(legacyView.sessions.every(s=>s.kind!=='task-poll'&&s.myVote),'older clients receive only ordinary meeting records');
  const privateView=state('p');assert.equal(pollFor('p').taskIds.length,2);assert(!JSON.stringify(privateView).includes('secretChoice'));assert(!JSON.stringify(privateView).includes('PRIVATE-CANDIDATE-TITLE'));
  assert.equal(pollFor('r').taskIds.length,1);assert.throws(()=>pollFor('outside'),/Кампания/);
- const taskA=privateView.tasks.find(t=>t.id==='choiceA');assert.equal(taskA.classification,'main');assert.equal(taskA.difficulty,'3');assert.equal(taskA.taskKinds[0],'recon');
+ const taskA=privateView.tasks.find(t=>t.id==='choiceA');assert.equal(taskA.classification,'main');assert.equal(taskA.difficulty,'3');assert.equal(taskA.taskKinds[0],'recon');assert.deepEqual(Array.from(taskA.atmospheres),['dark','detective','horror']);assert.equal(taskA.originality,'adaptation');assert.equal(taskA.sourceAuthor,'Source Author');assert.equal(taskA.sourceWork,'Source Work');
+ const beforeStoryRevision=state('p').revision;extraTasks[0].sourceAuthor='Updated Author';writeTasks();assert(!state('p',beforeStoryRevision).unchanged,'author metadata invalidates planning cursor');const beforeAtmosphereRevision=state('p').revision;extraTasks[0].atmospheres=['dark','humor'];writeTasks();assert(!state('p',beforeAtmosphereRevision).unchanged,'atmosphere selection invalidates cursor');
  const beforeMetadataRevision=state('p').revision;extraTasks[0].difficulty='5';writeTasks();assert(!state('p',beforeMetadataRevision).unchanged,'metadata change invalidates planning cache');
  assert.equal(command('p',choicePoll,'taskVote',{taskId:'secretChoice'}).code,'forbidden');assert.equal(command('gm',choicePoll,'taskVote',{taskId:'choiceA'}).code,'forbidden');
  const ballotOp=crypto.randomUUID();assert(command('p',choicePoll,'taskVote',{taskId:'choiceA'},ballotOp).ok);assert(command('p',choicePoll,'taskVote',{taskId:'choiceA'},ballotOp).ok);assert.equal(pollFor().taskResults.find(t=>t.taskId==='choiceA').count,1);

@@ -5443,7 +5443,9 @@ const Configurator = {
     const configForm = $('#config-editor-form');
     if (configForm) {
       const currentEntity = this.getSelectedEntity();
+      if(this.selectedType==='tasks')window.GRPGTaskMetaV334?.initializeEditor(configForm);
       FormDrafts.bind(configForm, FormDrafts.configKey(this.selectedType, currentEntity?.id || this.selectedId || 'new'));
+      if(this.selectedType==='tasks')window.GRPGTaskMetaV334?.bindEditor(configForm);
     }
     configForm?.addEventListener('submit', event => this.submit(event));
     configForm?.querySelectorAll('[type="submit"]').forEach(button => {
