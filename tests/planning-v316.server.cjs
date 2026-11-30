@@ -99,6 +99,57 @@ try{
  assert.equal(db.prepare("SELECT revision FROM grpgi_planning_clock_v316 WHERE storage='main' AND logical='story'").get().revision,beforeClock);
  api.tick(app);assert.equal(get(pendingGame.id).status,'open');assert.equal(drain().filter(j=>j.payload.sessionId===pendingGame.id).length,1);
  api.tick(app);assert.equal(drain().filter(j=>j.payload.sessionId===pendingGame.id).length,0,'expiry notice is not duplicated');
+ // Task choice polls use one idempotent vote per player, and never leak hidden candidates.
+ const originalTaskList=[...world.tasks.TASK_LIST];
+ const extraTasks=[
+  {id:'choiceA',title:'Разведка',classification:'main',difficulty:'3',taskKinds:['recon'],status:'open',visibility:{playerIds:['p','q','r'],campaignIds:['story']}},
+  {id:'choiceB',title:'Переговоры',classification:'side',contract:true,difficulty:'2',difficultyNote:'Подготовьте документы',status:'open',visibility:{playerIds:['p','q'],campaignIds:['story']}},
+  {id:'secretChoice',title:'PRIVATE-CANDIDATE-TITLE',status:'open',visibility:{playerIds:['q'],campaignIds:['story']}}
+ ];
+ world.tasks.TASK_LIST.push(...extraTasks);const writeTasks=()=>db.prepare('UPDATE campaign_snapshots SET worldJson=?').run(JSON.stringify(world));writeTasks();
+ const pick=(ids=['choiceA','choiceB','secretChoice'],extra={},operation)=>action('gm',{action:'createTaskPoll',taskIds:ids,...extra},operation);
+ assert.equal(action('p',{action:'createTaskPoll',taskIds:['choiceA','choiceB']}).code,'forbidden');
+ assert.equal(pick(['choiceA']).code,'invalid');assert.equal(pick(['choiceA','choiceA']).code,'invalid');assert.equal(pick(['choiceA','boot']).code,'forbidden');
+ const newPollOp=crypto.randomUUID(),pollCreated=pick(undefined,{},newPollOp);assert(pollCreated.ok);assert.deepEqual(pick(undefined,{},newPollOp),pollCreated);
+ const pollFor=(user='gm',id=pollCreated.id)=>state(user).sessions.find(s=>s.id===id);
+ let choicePoll=pollFor();assert.equal(choicePoll.kind,'task-poll');
+ const privateView=state('p');assert.equal(pollFor('p').taskIds.length,2);assert(!JSON.stringify(privateView).includes('secretChoice'));assert(!JSON.stringify(privateView).includes('PRIVATE-CANDIDATE-TITLE'));
+ assert.equal(pollFor('r').taskIds.length,1);assert.throws(()=>pollFor('outside'),/Кампания/);
+ const taskA=privateView.tasks.find(t=>t.id==='choiceA');assert.equal(taskA.classification,'main');assert.equal(taskA.difficulty,'3');assert.equal(taskA.taskKinds[0],'recon');
+ const beforeMetadataRevision=state('p').revision;extraTasks[0].difficulty='5';writeTasks();assert(!state('p',beforeMetadataRevision).unchanged,'metadata change invalidates planning cache');
+ assert.equal(command('p',choicePoll,'taskVote',{taskId:'secretChoice'}).code,'forbidden');assert.equal(command('gm',choicePoll,'taskVote',{taskId:'choiceA'}).code,'forbidden');
+ const ballotOp=crypto.randomUUID();assert(command('p',choicePoll,'taskVote',{taskId:'choiceA'},ballotOp).ok);assert(command('p',choicePoll,'taskVote',{taskId:'choiceA'},ballotOp).ok);assert.equal(pollFor().taskResults.find(t=>t.taskId==='choiceA').count,1);
+ assert.equal(command('p',choicePoll,'taskVote',{taskId:'choiceB'},ballotOp).code,'conflict');assert(command('p',choicePoll,'taskVote',{taskId:'choiceB'}).ok);assert.equal(pollFor().taskResults.find(t=>t.taskId==='choiceA').count,0);assert.equal(pollFor('p').myTaskId,'choiceB');
+ assert.equal(db.prepare('SELECT count(*) AS n FROM grpgi_planning_votes_v316 WHERE session=? AND player=?').get(choicePoll.id,'p').n,1);
+ assert(command('q',choicePoll,'taskVote',{taskId:'secretChoice'}).ok);assert(!JSON.stringify(pollFor('p')).includes('secretChoice'));
+ assert(command('p',choicePoll,'taskVote',{taskId:''}).ok);assert.equal(pollFor('p').myTaskId,'');
+ extraTasks[1].status='completed';writeTasks();assert.equal(command('p',choicePoll,'taskVote',{taskId:'choiceB'}).code,'invalid');extraTasks[1].status='open';writeTasks();
+ assert.equal(command('p',choicePoll,'closeTaskPoll').code,'forbidden');assert(command('gm',choicePoll,'closeTaskPoll').ok);choicePoll=pollFor();assert.equal(choicePoll.status,'closed');assert.equal(command('p',choicePoll,'taskVote',{taskId:'choiceA'}).code,'invalid');assert.equal(pollFor().taskResults.find(t=>t.taskId==='secretChoice').count,1);
+ const timed=pick(['choiceA','choiceB'],{voteUntil:at(1000)});assert(timed.ok);const beforePollDeadline=state('p').revision;now+=1100;assert(!state('p',beforePollDeadline).unchanged,'deadline invalidates the unchanged cursor');assert.equal(command('p',pollFor('p',timed.id),'taskVote',{taskId:'choiceA'}).code,'invalid');assert.equal(pollFor('p',timed.id).canVote,false);
+ // Deletion protects ownership, permissions and edit versions, and recovers a lost reply.
+ assert.equal(command('p',choicePoll,'delete').code,'forbidden');assert.equal(action('gm',{logicalCampaign:'main',action:'delete',sessionId:choicePoll.id,version:1,editVersion:choicePoll.editVersion}).code,'forbidden');
+ assert.equal(command('gm',{...choicePoll,editVersion:0},'delete').code,'conflict');
+ const deleteOp=crypto.randomUUID(),removed=command('gm',choicePoll,'delete',{},deleteOp);assert(removed.ok&&removed.deleted);assert.deepEqual(command('gm',choicePoll,'delete',{},deleteOp),removed);assert.equal(command('gm',choicePoll,'delete').code,'missing');assert.equal(pollFor(),undefined);assert.equal(db.prepare('SELECT count(*) AS n FROM grpgi_planning_votes_v316 WHERE session=?').get(choicePoll.id).n,0);
+ const timedPoll=pollFor('gm',timed.id);assert(command('gm',timedPoll,'delete').ok);
+ // An ordinary meeting is removed with both its votes and enrolled roster, atomically.
+ let deletable=get(create().id);assert(command('p',deletable,'vote',{dates:['a']}).ok);assert(command('gm',deletable,'approve',{optionId:'a'}).ok);deletable=get(deletable.id);assert(command('p',deletable,'join').ok);
+ const failureApp={...app,runInTransaction:fn=>app.runInTransaction(tx=>fn({...tx,db:()=>({newQuery(sql){const query=tx.db().newQuery(sql);if(sql.startsWith('DELETE FROM grpgi_planning_sessions_v316'))query.execute=()=>{throw Error('injected delete failure');};return query;}})}))};
+ assert.throws(()=>command('gm',deletable,'delete',{},undefined,failureApp),/injected delete failure/);assert.equal(get(deletable.id).roster.length,1);assert.equal(get(deletable.id).availability[0].players.length,1,'failed deletion rolls votes back too');
+ assert(command('gm',deletable,'delete').ok);assert.equal(db.prepare('SELECT count(*) AS n FROM grpgi_planning_regs_v316 WHERE session=?').get(deletable.id).n,0);assert.equal(db.prepare('SELECT count(*) AS n FROM grpgi_planning_votes_v316 WHERE session=?').get(deletable.id).n,0);assert(!api.canReceive(app,{sessionId:deletable.id,version:deletable.version,kind:'approved'},{id:'p'},'main','story'),'obsolete notifications stop after deletion');
+ // Deleted catalogue tasks do not prevent maintenance of their old meetings.
+ world.tasks.TASK_LIST.push({id:'orphanTask',title:'Archived task',status:'open',visibility:{playerIds:['p'],campaignIds:['story']}});writeTasks();
+ const orphanResult=action('gm',{action:'create',taskId:'orphanTask',capacity:1,options:opts()});assert(orphanResult.ok);
+ world.tasks.TASK_LIST=world.tasks.TASK_LIST.filter(t=>t.id!=='orphanTask');writeTasks();
+ assert(!state('gm').sessions.some(s=>s.id===orphanResult.id));const orphan=api.state(ev('gm',{}, {logicalCampaign:'story',history:'1'})).sessions.find(s=>s.id===orphanResult.id);assert(orphan);assert(command('gm',orphan,'delete').ok);
+ // The DM can manage older records beyond the normal 20-record history window.
+ const archiveIds=[];for(let i=0;i<24;i++){const id=pick(['choiceA','choiceB']).id;archiveIds.push(id);assert(command('gm',pollFor('gm',id),'closeTaskPoll').ok);}
+ const management=api.state(ev('gm',{}, {logicalCampaign:'story',history:'1'}));assert(archiveIds.every(id=>management.sessions.some(s=>s.id===id)));assert(state('gm').sessions.filter(s=>archiveIds.includes(s.id)).length<=20);
+ assert(api.state(ev('p',{}, {logicalCampaign:'story',history:'1'})).sessions.filter(s=>archiveIds.includes(s.id)).length<=20,'players cannot enable the full maintenance archive');
+ for(const id of archiveIds){const archived=management.sessions.find(s=>s.id===id);assert(command('gm',archived,'delete').ok);}
+ assert.equal(db.prepare('SELECT worldJson FROM campaign_snapshots').get().worldJson,JSON.stringify(world),'ballots/deletions never write task content');
+ world.tasks.TASK_LIST=originalTaskList;writeTasks();
+ console.log('PASS v334 real SQLite planning: scoped task ballots, hidden candidates, change/withdraw/replay, metadata revision, deadlines, DM close/delete, atomic rollback, missing records, outbox safety and full management history');
+
  world.tasks.TASK_LIST[0].visibility.playerIds=['q'];db.prepare('UPDATE campaign_snapshots SET worldJson=?').run(JSON.stringify(world));assert.equal(state('p').sessions.length,0);assert.equal(command('p',race,'decline').code,'forbidden');
  assert(policy.enabled({},'session'));assert(!policy.enabled({sessions:false},'session'));assert(!policy.recipient({type:'session',logicalCampaign:'story',targets:['p']},{id:'p'},'other'));
  assert.equal(db.prepare('SELECT worldJson FROM campaign_snapshots').get().worldJson,JSON.stringify(world),'votes, enrollment, retries and deadlines never rewrite the campaign snapshot');

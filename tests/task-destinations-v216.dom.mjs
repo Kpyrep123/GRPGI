@@ -14,7 +14,7 @@ window.matchMedia = () => ({ matches: false });
 const html = read('index.html');
 window.document.write(html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, ''));
 assert(html.indexOf('src="./task-map-v216.js') < html.indexOf('src="./app.js'));
-for (const file of ['task-map-v216.js', 'rich-text-scope.js', 'market-engine.js', 'player-sync-core.js', 'damage-types-v202.js', 'weapon-handling-v203.js', 'player-credentials-v212.js', 'player-auth-v212.js']) {
+for (const file of ['task-meta-v334.js','task-map-v216.js', 'rich-text-scope.js', 'market-engine.js', 'player-sync-core.js', 'damage-types-v202.js', 'weapon-handling-v203.js', 'player-credentials-v212.js', 'player-auth-v212.js']) {
   run(read(file));
 }
 assert.equal(read('task-map-v216.js'), fs.readFileSync(new URL('../renderer/task-map-v216.js', import.meta.url), 'utf8'));
@@ -49,8 +49,8 @@ const world = {
     classified: { id: 'classified', title: 'Hidden Article', visibility: openTo('other') }
   } },
   tasks: { TASK_LIST: [
-    { ...task('Task Open', 'open', 'home'), subtitle: 'Brief subtitle', summary: 'Full summary', body: '<p>Full mission body</p>', reward: 5000000, image: 'https://grpgi.test/mission.png', relatedArticleIds: ['briefing', 'classified'] },
-    { ...task('Task Active', 'active', 'home'), reward: '5 000 000 cr' },
+    { ...task('Task Open', 'open', 'home'),classification:'main',difficulty:'3',contract:true,taskKinds:['recon'],difficultyNote:'Prepare gas protection', subtitle: 'Brief subtitle', summary: 'Full summary', body: '<p>Full mission body</p>', reward: 5000000, image: 'https://grpgi.test/mission.png', relatedArticleIds: ['briefing', 'classified'] },
+    { ...task('Task Active', 'active', 'home'),classification:'side',difficulty:'unknown', reward: '5 000 000 cr' },
     { ...task('Task Same Destination', 'active', 'home'), reward: 0 },
     { ...task('Task Complete', 'completed', 'finished'), reward: 'Пропуск в док' },
     task('Task Hidden Planet', 'active', 'secret'),
@@ -81,6 +81,7 @@ try {
   assert(!board.querySelector('[data-task-id="task-hidden"]'));
   assert.doesNotMatch(board.textContent, /Full summary|Full mission body|Task Briefing/);
   const tile = board.querySelector('[data-task-id="task-open"]');
+  assert(tile.classList.contains('task-class-main-v334'));assert.equal(tile.querySelectorAll('.task-difficulty-v334 i.filled').length,3);assert(!tile.textContent.includes('Prepare gas protection'));assert(board.querySelector('[data-task-id="task-active"]').classList.contains('task-class-side-v334'));assert.match(board.querySelector('[data-task-id="task-active"] [role="img"]').getAttribute('aria-label'),/Неизвестна/);
   assert.match(tile.textContent, /Brief subtitle.*Награда · 5\.000\.000 CR.*Visible Planet/s);
   assert.equal(tile.firstElementChild.querySelector('img').getAttribute('src'), 'https://grpgi.test/mission.png');
   const boardReward = id => board.querySelector(`[data-task-id="${id}"] .task-tile-meta b`).textContent;
@@ -93,7 +94,7 @@ try {
   renderAffectedScreens({ snapshot: true });
   assert.equal(board.querySelector('[data-task-id="task-open"]'), tile);
   assert.equal(document.activeElement, tile);
-  tile.click();
+  tile.click();assert.match(document.querySelector('#task-reader').textContent,/Prepare gas protection/);assert.match(document.querySelector('#task-reader').textContent,/Разведка/);
   const reader = document.querySelector('#task-reader');
   assert(reader.open);
   assert.equal(reader.querySelector('#task-reader-title.section-title').textContent, 'Task Open');

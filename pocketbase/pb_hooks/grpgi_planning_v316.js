@@ -40,7 +40,11 @@ function context(a,u,logical,trace,compact=false){const storage=u.getString('cam
  const players=timed329(trace,'playersParseMs',()=> (compact?rows:rows.filter(r=>!r.deletedAt).map(r=>({...JSON.parse(r.playerJson||'{}'),id:r.playerId}))).filter(p=>!p.__deleted&&!['pending','rejected'].includes(p.approvalStatus)&&p.role!=='gm'&&(logical===storage||p.campaignIds?.includes(logical))));
  const tasks=timed329(trace,'tasksLoadMs',()=>taskMap(a,storage,trace));return {a,u,storage,logical,actor,dm,players,tasks,viewer:{...own,id:actor,role:dm?'gm':'player'}};
 }
-function canView(ctx,s){return !!ctx.tasks[s.taskId]&&policy.visible(ctx.tasks[s.taskId],ctx.viewer,ctx.logical);}
+function taskPoll334(s){return s.kind==='task-poll';}
+function pollIds334(ctx,s,viewer=ctx.viewer){return (s.taskIds||[]).filter(id=>ctx.tasks[id]&&policy.visible(ctx.tasks[id],viewer,ctx.logical));}
+function canView(ctx,s){return taskPoll334(s)?pollIds334(ctx,s).length>0:!!ctx.tasks[s.taskId]&&policy.visible(ctx.tasks[s.taskId],ctx.viewer,ctx.logical);}
+function metadata334(t){const out={};if(t.classification!==undefined)out.classification=['main','side','personal'].includes(t.classification)?t.classification:'';if(t.contract!==undefined)out.contract=t.contract===true;if(t.taskKinds!==undefined)out.taskKinds=Array.isArray(t.taskKinds)?t.taskKinds.filter(k=>['negotiation','investigation','infiltration','combat','recon','escort','retrieval'].includes(k)):[];if(t.difficulty!==undefined)out.difficulty=['1','2','3','4','5','unknown'].includes(String(t.difficulty))?String(t.difficulty):'';if(t.difficultyNote!==undefined)out.difficultyNote=String(t.difficultyNote||'').slice(0,300);return out;}
+
 function requireTask(ctx,id){const t=ctx.tasks[id];if(!t||!policy.visible(t,ctx.viewer,ctx.logical))problem('Задание недоступно','forbidden');return t;}
 function load(a,id){const row=all(a,'SELECT data FROM grpgi_planning_sessions_v316 WHERE id={:id}',{id},{data:''})[0];if(!row)problem('Встреча не найдена','missing');return JSON.parse(row.data);}
 function regs(a,id){return all(a,'SELECT player,status,version FROM grpgi_planning_regs_v316 WHERE session={:id}',{id},{player:'',status:'',version:0});}
@@ -65,8 +69,15 @@ function deadline(value,start){const at=epoch(value,'срок подтвержд
 function dmOnly(ctx){if(!ctx.dm)problem('Требуется ДМ','forbidden');}
 function current(s,b){if(Number(b.version)!==s.version)problem('Дата или варианты изменились. Обновите встречу.','stale');}
 function editable(s,b){if(Number(b.editVersion)!==s.editVersion)problem('Настройки встречи уже изменены. Обновите их перед сохранением.','conflict');}
-function available(ctx,s){return ctx.players.filter(p=>policy.visible(ctx.tasks[s.taskId],p,ctx.logical));}
+function available(ctx,s){return ctx.players.filter(p=>taskPoll334(s)?pollIds334(ctx,s,p).length>0:ctx.tasks[s.taskId]&&policy.visible(ctx.tasks[s.taskId],p,ctx.logical));}
 function change(ctx,b){const {a,storage,logical,actor}=ctx,now=Date.now();let s;
+ if(b.action==='createTaskPoll'){
+  dmOnly(ctx);if(!Array.isArray(b.taskIds)||b.taskIds.length<2||b.taskIds.length>12)problem('Выберите от 2 до 12 заданий');
+  const taskIds=Array.from(new Set(b.taskIds.map(String)));if(taskIds.length!==b.taskIds.length)problem('Варианты не должны повторяться');
+  for(const id of taskIds){if(requireTask(ctx,id).status==='completed')problem('Завершённое задание нельзя предложить');}
+  const voteUntil=b.voteUntil?epoch(b.voteUntil,'срок голосования'):'';if(voteUntil&&Date.parse(voteUntil)<=now)problem('Срок голосования должен быть в будущем');
+  s={id:'taskpoll_'+$security.randomString(20),storage,logical,kind:'task-poll',taskId:'',taskIds,title:String(b.title||'Следующее задание').trim().slice(0,120)||'Следующее задание',status:'poll',version:1,editVersion:1,options:[],capacity:0,invited:[],continuation:false,parentId:'',series:'',number:1,voteUntil,confirmUntil:'',start:'',zone:'UTC',history:[],created:now};save(a,s);return s;
+ }
  if(b.action==='create'){
   dmOnly(ctx);ctx.taskId=String(b.taskId||'');const task=requireTask(ctx,ctx.taskId);if(task.status==='completed')problem('Задание завершено');
   let parent=null;if(b.parentId){parent=load(a,String(b.parentId));if(parent.storage!==storage||parent.logical!==logical||parent.taskId!==ctx.taskId)problem('Продолжение другой кампании или задания');if(['cancelled','poll'].includes(parent.status))problem('Нужна предыдущая встреча с выбранной датой');}
@@ -75,7 +86,24 @@ function change(ctx,b){const {a,storage,logical,actor}=ctx,now=Date.now();let s;
   s={id,storage,logical,taskId:ctx.taskId,title:String(task.title||task.name||ctx.taskId).slice(0,200),status:'poll',version:1,editVersion:1,options:opts,capacity:limit,invited:continuation?roster:[],continuation,parentId:parent?.id||'',series:parent?.series||id,number:parent?parent.number+1:1,voteUntil:voteDeadline(b.voteUntil,opts),confirmUntil:'',start:'',zone:String(b.zone||'UTC').slice(0,80),history:[],created:now};
   save(a,s);notice(a,s,'poll',continuation?s.invited:available(ctx,s).map(p=>p.id),actor);return s;
  }
- s=load(a,String(b.sessionId||''));if(s.storage!==storage||s.logical!==logical)problem('Встреча другой кампании','forbidden');requireTask(ctx,s.taskId);ctx.taskId=s.taskId;advance(a,s,now);current(s,b);
+ s=load(a,String(b.sessionId||''));if(s.storage!==storage||s.logical!==logical)problem('Встреча другой кампании','forbidden');
+ if(b.action==='delete'){
+  dmOnly(ctx);current(s,b);editable(s,b);
+  q(a,'DELETE FROM grpgi_planning_votes_v316 WHERE session={:id}',s).execute();
+  q(a,'DELETE FROM grpgi_planning_regs_v316 WHERE session={:id}',s).execute();
+  q(a,'DELETE FROM grpgi_planning_sessions_v316 WHERE id={:id}',s).execute();touch(a,s);return {...s,deleted:true};
+ }
+ if(taskPoll334(s)){
+  current(s,b);
+  if(b.action==='closeTaskPoll'){dmOnly(ctx);editable(s,b);if(s.status!=='closed'){s.status='closed';s.editVersion++;save(a,s);}return s;}
+  if(b.action!=='taskVote')problem('Действие недоступно для голосования за задание');
+  if(ctx.dm||!ctx.players.some(p=>p.id===actor))problem('Голосовать может профиль игрока','forbidden');
+  if(s.status!=='poll'||(s.voteUntil&&Date.parse(s.voteUntil)<=now))problem('Голосование завершено');
+  const id=String(b.taskId||'');if(id&&(!s.taskIds.includes(id)||!pollIds334(ctx,s).includes(id)))problem('Вариант недоступен','forbidden');
+  if(id&&ctx.tasks[id].status==='completed')problem('Задание уже завершено');
+  q(a,'INSERT INTO grpgi_planning_votes_v316 VALUES({:id},{:actor},0,1,{:dates},{:version}) ON CONFLICT(session,player) DO UPDATE SET interested=0,answered=1,dates=excluded.dates,version=excluded.version',{id:s.id,actor,dates:JSON.stringify(id?[id]:[]),version:s.version}).execute();touch(a,s);return s;
+ }
+ requireTask(ctx,s.taskId);ctx.taskId=s.taskId;advance(a,s,now);current(s,b);
  if(['edit','approve','reschedule','cancel','complete'].includes(b.action)){dmOnly(ctx);editable(s,b);}
  if(['interest','vote'].includes(b.action)){
   if(s.status!=='poll'||(s.voteUntil&&Date.parse(s.voteUntil)<=now))problem('Голосование завершено');if(!ctx.players.some(p=>p.id===actor))problem('Голосовать может профиль игрока','forbidden');
@@ -123,7 +151,7 @@ function mutate(e){const u=auth.actor(e),b=e.requestInfo().body||{},storage=u.ge
   q(a,'UPDATE grpgi_planning_clock_v316 SET revision=revision WHERE storage={:storage} AND logical={:logical}',{storage,logical}).execute();
   const receipt=all(a,'SELECT fingerprint,result FROM grpgi_planning_ops_v316 WHERE storage={:storage} AND actor={:actor} AND operation={:operation}',{storage,actor,operation},{fingerprint:'',result:''})[0];
   if(receipt){if(receipt.fingerprint!==fingerprint)problem('ID операции уже использован','conflict');result=JSON.parse(receipt.result);return;}
-  const ctx=context(a,u,logical),s=change(ctx,b);result={ok:true,id:s.id,version:s.version};
+  const ctx=context(a,u,logical),s=change(ctx,b);result={ok:true,id:s.id,version:s.version,...(s.deleted?{deleted:true}:{})};
   q(a,'INSERT INTO grpgi_planning_ops_v316 VALUES({:storage},{:actor},{:operation},{:fingerprint},{:result})',{storage,actor,operation,fingerprint,result:JSON.stringify(result)}).execute();
  });return e.json(200,result);}catch(err){if(['invalid','forbidden','missing','stale','conflict','priority','full'].includes(err.code))return e.json(200,{ok:false,code:err.code,message:err.message});throw err;}
 }
@@ -134,8 +162,16 @@ function projectDeadline330(s,now){
  if(['priority','open'].includes(next.status)&&Date.parse(next.start)<=now){next.status='closed';next.editVersion++;}
  return next;
 }
+function publicSession334(ctx,s,expired){
+ const a=ctx.a,eligible=new Map(available(ctx,s).map(p=>[p.id,p])),allVotes=votes(a,s.id).filter(v=>eligible.has(v.player)&&v.version===s.version),mine=allVotes.find(v=>v.player===ctx.actor);
+ if(taskPoll334(s)){
+  const ids=pollIds334(ctx,s),valid=allVotes.flatMap(v=>{const dates=JSON.parse(v.dates);return dates.length===1&&pollIds334(ctx,s,eligible.get(v.player)).includes(dates[0])?[{player:v.player,taskId:dates[0]}]:[];});
+  return {...s,taskIds:ids,taskResults:ids.map(id=>({taskId:id,count:valid.filter(v=>v.taskId===id).length})),myTaskId:valid.find(v=>v.player===ctx.actor&&ids.includes(v.taskId))?.taskId||'',canVote:!ctx.dm&&eligible.has(ctx.actor)&&s.status==='poll'&&(!s.voteUntil||Date.parse(s.voteUntil)>Date.now())};
+ }
+ return {...s,roster:regs(a,s.id).map(r=>expired.has(s.id)&&r.status==='reserved'?{...r,status:'expired'}:r),interest:allVotes.filter(v=>v.interested).map(v=>v.player),availability:s.options.map(o=>({id:o.id,players:allVotes.filter(v=>v.answered&&JSON.parse(v.dates).includes(o.id)).map(v=>v.player)})),myVote:mine?{interested:!!mine.interested,answered:!!mine.answered,dates:JSON.parse(mine.dates)}:{interested:false,answered:false,dates:[]},canVote:!s.continuation||s.invited.includes(ctx.actor)};
+}
 function state(e){
- const started=Date.now(),trace={schema:332,requestId:$security.randomString(12),readOnly:true};let failed=true;
+ const started=Date.now(),trace={schema:334,requestId:$security.randomString(12),readOnly:true};let failed=true;
  try{
   const u=timed329(trace,'authMs',()=>auth.actor(e)),storage=u.getString('campaignId'),logical=String(e.requestInfo().query?.logicalCampaign||storage),a=e.app;let result;
   // SELECTs use PocketBase's reader pool. Never reserve the writer just to read.
@@ -145,13 +181,14 @@ function state(e){
     trace.readAttempts=attempt+1;
     const clock=clock330(a,storage,logical),now=Date.now();
     const ctx=timed329(trace,'contextMs',()=>context(a,u,logical,trace,true));
-    const rows=timed329(trace,'sessionsReadMs',()=>all(a,"SELECT data FROM grpgi_planning_sessions_v316 WHERE storage={:storage} AND logical={:logical} AND status NOT IN ('cancelled','completed','closed') UNION ALL SELECT data FROM (SELECT data FROM grpgi_planning_sessions_v316 WHERE storage={:storage} AND logical={:logical} AND status IN ('cancelled','completed','closed') ORDER BY updated DESC LIMIT 20)",{storage,logical},{data:''}));
+    const management=ctx.dm&&String(e.requestInfo().query?.history||'')==='1';
+    const rows=timed329(trace,'sessionsReadMs',()=>all(a,management?"SELECT data FROM grpgi_planning_sessions_v316 WHERE storage={:storage} AND logical={:logical} ORDER BY updated DESC":"SELECT data FROM grpgi_planning_sessions_v316 WHERE storage={:storage} AND logical={:logical} AND status NOT IN ('cancelled','completed','closed') UNION ALL SELECT data FROM (SELECT data FROM grpgi_planning_sessions_v316 WHERE storage={:storage} AND logical={:logical} AND status IN ('cancelled','completed','closed') ORDER BY updated DESC LIMIT 20)",{storage,logical},{data:''}));
     const original=timed329(trace,'sessionsParseMs',()=>rows.map(r=>JSON.parse(r.data)));
     const expired=new Set(original.filter(s=>s.status==='priority'&&Date.parse(s.confirmUntil)<=now).map(s=>s.id));
     const sessions=timed329(trace,'deadlineProjectionMs',()=>original.map(s=>projectDeadline330(s,now)));
-    const revision=timed329(trace,'revisionMs',()=>String(clock)+':'+$security.sha256(JSON.stringify(canonical({viewer:{id:ctx.viewer.id,role:ctx.viewer.role,eraId:ctx.viewer.eraId},tasks:Object.values(ctx.tasks).map(t=>({id:t.id,title:t.title||t.name,summary:t.summary,subtitle:t.subtitle,image:t.image,status:t.status,visibility:t.visibility})),deadlineState:sessions.map(s=>[s.id,s.status,s.editVersion]),players:ctx.players.map(p=>({id:p.id,name:p.displayName||p.name}))}))));
+    const revision=timed329(trace,'revisionMs',()=>String(clock)+':'+$security.sha256(JSON.stringify(canonical({management:management||undefined,viewer:{id:ctx.viewer.id,role:ctx.viewer.role,eraId:ctx.viewer.eraId},tasks:Object.values(ctx.tasks).map(t=>({id:t.id,title:t.title||t.name,summary:t.summary,subtitle:t.subtitle,image:t.image,status:t.status,visibility:t.visibility,...metadata334(t)})),deadlineState:sessions.map(s=>taskPoll334(s)?[s.id,s.status,s.editVersion,!!(s.voteUntil&&Date.parse(s.voteUntil)<=now)]:[s.id,s.status,s.editVersion]),players:ctx.players.map(p=>({id:p.id,name:p.displayName||p.name}))}))));
     trace.unchanged=String(e.requestInfo().query?.since||'')===String(revision);
-    result=trace.unchanged?{ok:true,unchanged:true,revision,serverNow:now}:timed329(trace,'payloadMs',()=>({ok:true,revision,serverNow:Date.now(),dm:ctx.dm,playerId:ctx.actor,players:ctx.players.map(p=>({id:p.id,name:p.displayName||p.name||p.id})),tasks:Object.values(ctx.tasks).filter(t=>ctx.dm||policy.visible(t,ctx.viewer,logical)).map(t=>({planningAvailable:policy.visible(t,ctx.viewer,logical),planningReason:policy.visible(t,ctx.viewer,logical)?'':'Задание ограничено другой кампанией. Измените доступ в World Config или выберите нужную кампанию.',id:t.id,title:t.title||t.name||t.id,summary:String(t.summary||t.subtitle||'').slice(0,300),image:/^https?:\/\//.test(t.image||'')?t.image:'',status:t.status||'open'})),sessions:sessions.filter(s=>canView(ctx,s)).map(s=>{const eligible=new Set(available(ctx,s).map(p=>p.id)),allVotes=votes(a,s.id).filter(v=>eligible.has(v.player)&&v.version===s.version),mine=allVotes.find(v=>v.player===ctx.actor);return {...s,roster:regs(a,s.id).map(r=>expired.has(s.id)&&r.status==='reserved'?{...r,status:'expired'}:r),interest:allVotes.filter(v=>v.interested).map(v=>v.player),availability:s.options.map(o=>({id:o.id,players:allVotes.filter(v=>v.answered&&JSON.parse(v.dates).includes(o.id)).map(v=>v.player)})),myVote:mine?{interested:!!mine.interested,answered:!!mine.answered,dates:JSON.parse(mine.dates)}:{interested:false,answered:false,dates:[]},canVote:!s.continuation||s.invited.includes(ctx.actor)};})}));
+    result=trace.unchanged?{ok:true,unchanged:true,revision,serverNow:now}:timed329(trace,'payloadMs',()=>({ok:true,revision,serverNow:Date.now(),dm:ctx.dm,playerId:ctx.actor,players:ctx.players.map(p=>({id:p.id,name:p.displayName||p.name||p.id})),tasks:Object.values(ctx.tasks).filter(t=>ctx.dm||policy.visible(t,ctx.viewer,logical)).map(t=>({planningAvailable:policy.visible(t,ctx.viewer,logical),planningReason:policy.visible(t,ctx.viewer,logical)?'':'Задание ограничено другой кампанией. Измените доступ в World Config или выберите нужную кампанию.',id:t.id,title:t.title||t.name||t.id,summary:String(t.summary||t.subtitle||'').slice(0,300),image:/^https?:\/\//.test(t.image||'')?t.image:'',status:t.status||'open',...metadata334(t)})),sessions:sessions.filter(s=>management||canView(ctx,s)).map(s=>publicSession334(ctx,s,expired))}));
     if(clock330(a,storage,logical)===clock)return;
    }
    result={ok:false,code:'retry',message:'Встречи изменяются другим участником. Повторите обновление.'};

@@ -3593,13 +3593,14 @@ function drawWebEraSystemMarkerV1050(ctx, p, r, palette, active = false, markerC
     const destination = visibleTaskPlanet(task.destinationPlanetId);
     const image = mediaFromEntity(task);
     const reward = formatTaskReward(task.reward);
-    return `<button class="task-tile" type="button" aria-haspopup="dialog" data-action="open-task-reader" data-task-id="${esc(task.id)}">
+    return `<button class="task-tile ${window.GRPGTaskMetaV334?.className(task)||''}" type="button" aria-haspopup="dialog" data-action="open-task-reader" data-task-id="${esc(task.id)}">
       <span class="task-tile-image" aria-hidden="true">${image ? `<img src="${esc(image)}" alt="" loading="lazy" />` : '◫'}</span>
       <span class="task-tile-copy">
         <span class="task-tile-head">
           <strong class="section-title">${esc(task.title || task.name || 'Без названия')}</strong>
           <span class="task-tile-arrow" aria-hidden="true">›</span>
         </span>
+        ${window.GRPGTaskMetaV334?.badges(task)||''}
         ${task.subtitle ? `<span class="task-tile-subtitle">${esc(task.subtitle)}</span>` : ''}
         ${reward || destination ? `<span class="task-tile-meta">
           ${reward ? `<span>Награда · <b>${esc(reward)}</b></span>` : ''}
@@ -3621,6 +3622,7 @@ function drawWebEraSystemMarkerV1050(ctx, p, r, palette, active = false, markerC
     return `<article class="task-reader-sheet">
       ${image ? `<img class="task-reader-image" src="${esc(image)}" alt="" />` : ''}
       <div class="task-reader-body">
+        ${window.GRPGTaskMetaV334?.details(task)||''}
         ${intro ? `<div class="task-reader-intro">${intro}</div>` : ''}
         ${task.body ? `<div class="article-body task-reader-description">${normalizeRichHtml(task.body, { interactive: true })}</div>` : ''}
         ${destination ? renderRelatedSectionWebV1100('planet', [destination.id], 'Планета назначения') : ''}

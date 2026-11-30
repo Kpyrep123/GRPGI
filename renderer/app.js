@@ -5398,6 +5398,7 @@ const Configurator = {
         </div>
       </div>
     `;
+    if(this.selectedType==='tasks')window.GRPGCheckboxPickerV172?.enhance(root.querySelector('#config-editor-form')||root);
     root.scrollTop = previousRootScroll;
     const nextSide = root.querySelector('.config-side');
     const nextList = root.querySelector('.config-entity-list');
@@ -7255,10 +7256,11 @@ UI.renderNews = function() {
 
 function renderTaskTile(task) {
   const destination = Data.getPlanet(task.destinationPlanetId);
-  return `<button class="task-tile" type="button" data-task-id="${esc(task.id)}">
+  return `<button class="task-tile ${window.GRPGTaskMetaV334?.className(task)||''}" type="button" data-task-id="${esc(task.id)}">
     <span class="task-tile-image" aria-hidden="true">${task.image ? `<img src="${esc(task.image)}" alt="" loading="lazy" />` : '◫'}</span>
     <span class="task-tile-copy">
       <strong>${esc(task.title || task.name || 'Без названия')}</strong>
+      ${window.GRPGTaskMetaV334?.badges(task)||''}
       ${task.subtitle ? `<span class="task-tile-subtitle">${esc(task.subtitle)}</span>` : ''}
       ${String(task.reward ?? '') ? `<span>Награда · ${esc(task.reward)}</span>` : ''}
       ${isEntityVisible(destination) ? `<span>Планета · ${esc(destination.name || destination.id)}</span>` : ''}
@@ -7278,6 +7280,7 @@ function openTaskReader(taskId) {
   reader.dataset.taskId = taskId;
   reader.querySelector('#task-reader-title').textContent = task.title || task.name || 'Задание';
   content.innerHTML = `<article class="card pad18">
+    ${window.GRPGTaskMetaV334?.details(task)||''}
     ${task.image ? renderThumb(task, { size: 'lg', type: 'task' }) : ''}
     ${task.subtitle ? `<p class="subtle">${esc(task.subtitle)}</p>` : ''}
     ${isEntityVisible(destination) ? renderEntityButton('planet', destination, { subtitle: 'Планета назначения' }) : ''}
@@ -7538,6 +7541,7 @@ Configurator.renderTaskEditor = function(task) {
     <form id="config-editor-form" class="form" data-entity-type="tasks">
       ${this.renderHeader(task, 'Доска заданий с колонками «не принятые», «активные» и «завершённые».')}
       ${imageFieldMarkup(task, 'Изображение задания')}
+      ${window.GRPGTaskMetaV334?.editor(task)||''}
       <div class="cols3">
         <div class="field"><label>ID</label><input class="input" name="id" value="${esc(task.id)}" /></div>
         <div class="field"><label>Статус</label><select class="select" name="status"><option value="open" ${String(task.status || 'open') === 'open' ? 'selected' : ''}>Не принято</option><option value="active" ${task.status === 'active' ? 'selected' : ''}>Активно</option><option value="completed" ${task.status === 'completed' ? 'selected' : ''}>Завершено</option></select></div>
@@ -7611,6 +7615,7 @@ Configurator.collectEntity = function(type, formEl, formData = new FormData(form
     const destinationPlanetId = String(formData.get('destinationPlanetId') || '');
     return {
       id: slugifyId(formData.get('id') || title || '', 'task'),
+      ...(window.GRPGTaskMetaV334?.collect(formEl)||{}),
       name: title,
       title,
       subtitle: String(formData.get('subtitle') || '').trim(),

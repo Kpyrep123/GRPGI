@@ -3,6 +3,7 @@ const path = require('node:path');
 
 const root = path.join(__dirname, '..');
 const checks = [
+  ['tests/task-polls-v334.dom.mjs'],
   ['tests/dialogue-authoring-v333.dom.mjs'],
   ['tests/npc-portraits-v333.dom.mjs'],
   ['tests/combat-lua-pool-v331.cjs'],
