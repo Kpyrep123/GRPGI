@@ -21,7 +21,7 @@
     return {...old, planetId:planet.id, mapId:map.id, spawnId:spawn.id || '',
       x:Math.max(0, Math.min(map.width, Number.isFinite(old.x) ? old.x : spawn.x)),
       y:Math.max(0, Math.min(map.height, Number.isFinite(old.y) ? old.y : spawn.y)),
-      completedConversations:old.completedConversations || {}, flags:old.flags || {}, completedDialogs:old.completedDialogs || {}, completedNodes:old.completedNodes || {},
+      completedNodeConversations:old.completedNodeConversations || {}, completedConversations:old.completedConversations || {}, flags:old.flags || {}, completedDialogs:old.completedDialogs || {}, completedNodes:old.completedNodes || {},
       dialogCursors:old.dialogCursors || {}, completedChoices:old.completedChoices || {}, completedInteractions:old.completedInteractions || {}, objectStates:old.objectStates || {}};
   }
   function storeState(player, state) {
@@ -64,6 +64,16 @@
       return Object.values(s.completedConversations||{}).some(c=>c&&c.dialogId===condition.id&&(!condition.npcId||c.npcId===condition.npcId)&&(!condition.objectId||c.objectId===condition.objectId));
     });
   }
+  const emotions333={neutral:'Нейтральный',angry:'Злой',laughing:'Смеющийся',disgusted:'Брезгливый'};
+  function npcPortrait(npc,emotion='neutral',fallback='') {return npc?.emotionPortraits?.[emotion]||npc?.emotionPortraits?.neutral||npc?.image||fallback;}
+  function completedNode(player,state,condition){
+    if(!condition.npcId&&!condition.objectId&&!condition.planetId)return !!state.completedNodes?.[key(condition.id,condition.nodeId)];
+    const states=[state,...Object.values(player.hubProgress||{}).filter(s=>s&&s.planetId!==state.planetId)];
+    return states.some(s=>(!condition.planetId||s.planetId===condition.planetId)&&Object.values(s.completedNodeConversations||{}).some(c=>c.dialogId===condition.id&&c.nodeId===condition.nodeId&&(!condition.npcId||c.npcId===condition.npcId)&&(!condition.objectId||c.objectId===condition.objectId)));
+  }
+  function openingNode(d,s,o){return d.nodes.find(n=>n.id===(s.dialogCursors?.[key(d.id,s.mapId,o.id)]||d.startNodeId));}
+  function openingLine(d,p,s,o){const n=openingNode(d,s,o);return n&&!nodeReason(d,n,p,s,o)?String(d.nodes.find(x=>x.id===d.startNodeId)?.text||n.text||'').trim()||'Начать разговор':'';}
+  function markNode333(d,n,o,s){s.completedNodes[key(d.id,n.id)]=true;s.completedNodeConversations ||= {};s.completedNodeConversations[key(d.id,n.id,s.mapId,o.id,o.npcId||'')]={dialogId:d.id,nodeId:n.id,npcId:o.npcId||'',objectId:o.id,mapId:s.mapId,planetId:s.planetId};}
   function destination(dialog,choice) {
     if(choice?.target==='start')return dialog.startNodeId;
     if(['end','raid'].includes(choice?.target))return '';
@@ -78,12 +88,15 @@
     if (rule.requiredFlag && !state.flags[rule.requiredFlag]) return 'Не выполнено условие флага';
     if (rule.requiredItemId && !hasItem(player, rule.requiredItemId, rule.itemLocation)) return 'Нет требуемого предмета';
     if (rule.requiredDialogId && !completedDialog(player,state,{id:rule.requiredDialogId})) return 'Сначала завершите предыдущий диалог';
+    for(const requirement of rule.prerequisites||[]){
+      if(!(requirement.nodeId?completedNode(player,state,requirement):completedDialog(player,state,requirement)))return requirement.nodeId?'Сначала пройдите отмеченную реплику предыдущего диалога':'Сначала завершите предыдущий диалог';
+    }
     const conditions=rule.conditions||[];
-    if(conditions.some(c=>!c.id||!['flag','dialog','item','text-item'].includes(c.type)))return 'Условие не настроено';
+    if(conditions.some(c=>(c.type==='node'&&!c.nodeId)||!c.id||!['flag','dialog','node','item','text-item'].includes(c.type)))return 'Условие не настроено';
     const checks=conditions.map(c=>{
-      let ok=c.type==='flag'?!!state.flags[c.id]:c.type==='dialog'?completedDialog(player,state,c):c.type==='text-item'?hasTextItem(player,c.id):hasItem(player,c.id,c.location||'either');
+      let ok=c.type==='flag'?!!state.flags[c.id]:c.type==='dialog'?completedDialog(player,state,c):c.type==='node'?completedNode(player,state,c):c.type==='text-item'?hasTextItem(player,c.id):hasItem(player,c.id,c.location||'either');
       if(c.value===false)ok=!ok;
-      return {ok,why:['item','text-item'].includes(c.type)?'Нет требуемого предмета':c.type==='dialog'?'Сначала завершите предыдущий диалог':'Не выполнено условие флага'};
+      return {ok,why:['item','text-item'].includes(c.type)?'Нет требуемого предмета':['dialog','node'].includes(c.type)?'Сначала завершите предыдущий диалог':'Не выполнено условие флага'};
     });
     if(checks.length&&(rule.conditionMode==='any'?!checks.some(c=>c.ok):!checks.every(c=>c.ok)))return checks.find(c=>!c.ok).why;
     return '';
@@ -99,12 +112,12 @@
     if(c.target==='raid')return 'Ответ недоступен';
     const why = reason(c,p,s,{object:o}) || (c.once && s.completedChoices[key(d.id,n.id,c.id)] ? 'Действие уже выполнено' : '');
     if (why) return why;
-    if(c.target==='unset'||(c.target==='node'&&!c.nextNodeId)||(c.target&&!['node','start','end','raid'].includes(c.target)))return 'This reply has no destination';
+    if(c.target==='unset'||(c.target==='node'&&!c.nextNodeId)||(c.target&&!['node','start','end','raid'].includes(c.target)))return 'У ответа нет назначения';
     const nextId=destination(d,c);
     if (nextId) {
       const next = d.nodes.find(x => x.id === nextId);
       if (!next) return 'Следующая колонка не найдена';
-      const after=clone(s);effects(n,after);effects(c,after);after.completedNodes[key(d.id,n.id)]=true;return nodeReason(d,next,p,after,o);
+      const after=clone(s);effects(n,after);effects(c,after);markNode333(d,n,o,after);return nodeReason(d,next,p,after,o);
     }
     return '';
   }
@@ -132,11 +145,11 @@
     if (blocked) throw new Error(blocked);
     const c = choiceId == null ? null : n.choices.find(x => x.id === choiceId);
     if (choiceId != null && !c) throw new Error('Ответ не найден');
-    if(!c&&n.terminal===false&&!n.choices?.length)throw new Error('This node has no replies or ending');
+    if(!c&&n.terminal===false&&!n.choices?.length)throw new Error('Узел не содержит ответов или завершения');
     if (!c && n.choices?.some(choice=>choice.target!=='raid')) throw new Error('Выберите доступный ответ');
     if (c) { const why=choiceReason(d,n,c,player,state,o); if (why) throw new Error(why); }
     effects(n,state); if (c) effects(c,state);
-    state.completedNodes[key(d.id,n.id)] = true;
+    markNode333(d,n,o,state);
     if (c) state.completedChoices[key(d.id,n.id,c.id)] = true;
     const nextId=destination(d,c);
     if (!nextId) {finishDialog(d,o,state);delete state.dialogCursors[cursorKey];}
@@ -236,36 +249,39 @@
   }
   function inspectDialog(d) {
     const issues=[],seen=new Set(),error=(message,nodeId)=>issues.push({level:'error',message,nodeId});
-    if(!d.nodes?.some(n=>n.id===d.startNodeId))error('Choose a starting node');
+    if(!d.nodes?.some(n=>n.id===d.startNodeId))error('Выберите начальный узел');
     for(const n of d.nodes||[]){
-      if(!n.id||seen.has(n.id))error('Duplicate or missing node ID',n.id);seen.add(n.id);
-      if(n.terminal===false&&!n.choices?.length)error('Add replies or mark an ending: '+(n.name||n.id),n.id);
-      const replies=new Set();for(const c of n.choices||[]){if(!c.id||replies.has(c.id))error('Duplicate or missing reply ID',n.id);replies.add(c.id);
-        if(c.target==='unset')error('Reply has no destination: '+(c.text||c.id),n.id);
-        if(c.target&&!['node','start','end','raid','unset'].includes(c.target))error('Unknown reply destination',n.id);
-        if(destination(d,c)&&!d.nodes.some(x=>x.id===destination(d,c)))error('Reply targets a missing node',n.id);
-        if(c.target==='node'&&!c.nextNodeId)error('Choose a destination for the reply',n.id);
-        if(n.once&&destination(d,c)===n.id)issues.push({level:'warning',message:'A one-time node cannot return to itself: '+(n.name||n.id),nodeId:n.id});
+      if(!n.id||seen.has(n.id))error('Повтор или отсутствие ID узла',n.id);seen.add(n.id);
+      if(n.terminal===false&&!n.choices?.length)error('Добавьте ответы или отметьте завершение: '+(n.name||n.id),n.id);
+      const replies=new Set();for(const c of n.choices||[]){if(!c.id||replies.has(c.id))error('Повтор или отсутствие ID ответа',n.id);replies.add(c.id);
+        if(c.target==='unset')error('У ответа нет назначения: '+(c.text||c.id),n.id);
+        if(c.target&&!['node','start','end','raid','unset'].includes(c.target))error('Неизвестное назначение ответа',n.id);
+        if(destination(d,c)&&!d.nodes.some(x=>x.id===destination(d,c)))error('Ответ ведёт в удалённый узел',n.id);
+        if(c.target==='node'&&!c.nextNodeId)error('Выберите назначение ответа',n.id);
+        if(n.once&&destination(d,c)===n.id)issues.push({level:'warning',message:'Одноразовый узел не может возвращаться к себе: '+(n.name||n.id),nodeId:n.id});
       }
     }
     const reached=new Set(),queue=[d.startNodeId];while(queue.length){const id=queue.shift();if(reached.has(id))continue;reached.add(id);const n=d.nodes?.find(x=>x.id===id);for(const c of n?.choices||[]){const next=destination(d,c);if(next&&!reached.has(next))queue.push(next);}}
-    for(const n of d.nodes||[])if(!reached.has(n.id))issues.push({level:'warning',message:'Unreachable node: '+(n.name||n.id),nodeId:n.id});
+    for(const n of d.nodes||[])if(!reached.has(n.id))issues.push({level:'warning',message:'Недостижимый узел: '+(n.name||n.id),nodeId:n.id});
     return issues;
   }
-  function validate(hub) {
+  function validate(hub,{npcs}={}) {
     const errors=[],seen=new Set();
     for(const m of hub.maps){if(seen.has(m.id))errors.push('Повтор ID карты: '+m.id);seen.add(m.id);if(!Number.isFinite(+m.width)||+m.width<640||!Number.isFinite(+m.height)||+m.height<420)errors.push('Минимальный размер карты: 640 × 420');}
     if(!hub.maps.some(m=>m.id===hub.defaultMapId))errors.push('Выберите стартовую карту');
     const all=hub.maps.flatMap(m=>m.objects||[]),dialogIds=hub.dialogs.map(d=>d.id);
     for(const o of all){for(const id of ids(o.dialogIds||o.dialogId))if(!dialogIds.includes(id))errors.push('Диалог объекта не найден: '+(o.name||o.id));if(o.type==='transition'&&o.targetMapId&&!hub.maps.some(m=>m.id===o.targetMapId))errors.push('Карта перехода не найдена');}
     for(const m of hub.maps)for(const o of m.objects||[])if(o.type==='transition'&&(o.targetObjectId||(o.targetType==='transition'&&o.targetMapId))){const target=hub.maps.find(t=>t.id===o.targetMapId)?.objects?.find(t=>t.id===o.targetObjectId&&t.type==='transition');if(!target||(m.id===o.targetMapId&&o.id===o.targetObjectId))errors.push('Связанный переход не найден: '+(o.name||o.id));}
-    const checkConditions=r=>{for(const c of r.conditions||[])if(!c.id||!['flag','dialog','item','text-item'].includes(c.type)||(c.type==='dialog'&&!dialogIds.includes(c.id)))errors.push('Незаполненное или неверное условие');};
+    const checkConditions=r=>{for(const id of ids(r.mapIds))if(!hub.maps.some(m=>m.id===id))errors.push('Карта условия не найдена: '+id);for(const id of ids(r.objectIds))if(!all.some(o=>o.id===id))errors.push('Объект условия не найден: '+id);if(npcs){for(const id of ids(r.npcIds))if(!npcs.some(n=>n.id===id))errors.push('НПС условия не найден: '+id);if(r.speakerNpcId&&!npcs.some(n=>n.id===r.speakerNpcId))errors.push('Собеседник не найден: '+r.speakerNpcId);}for(const c of r.conditions||[])if((c.type==='node'&&!hub.dialogs.find(d=>d.id===c.id)?.nodes.some(n=>n.id===c.nodeId))||!c.id||!['flag','dialog','node','item','text-item'].includes(c.type)||(c.type==='dialog'&&!dialogIds.includes(c.id)))errors.push('Незаполненное или неверное условие');};
     all.forEach(checkConditions);
     for(const o of [...all,...(hub.prefabs||[])])errors.push(...merchantErrors(o));
-    for(const d of hub.dialogs){checkConditions(d);for(const n of d.nodes||[]){checkConditions(n);for(const c of n.choices||[])checkConditions(c);}}
+    for(const d of hub.dialogs){
+      for(const r of d.prerequisites||[]){const source=hub.dialogs.find(x=>x.id===r.id);if(!source||source===d||(r.nodeId&&!source.nodes.some(n=>n.id===r.nodeId)))errors.push('Неверная связь продолжения: '+(d.name||d.id));}
+      checkConditions(d);for(const n of d.nodes||[]){checkConditions(n);for(const c of n.choices||[])checkConditions(c);}}
+    const visiting=new Set(),visited=new Set();const visit=id=>{if(visiting.has(id)){errors.push('Циклическая связь продолжений');return;}if(visited.has(id))return;visiting.add(id);for(const r of hub.dialogs.find(d=>d.id===id)?.prerequisites||[])visit(r.id);visiting.delete(id);visited.add(id);};for(const d of hub.dialogs)visit(d.id);
     for(const d of hub.dialogs)errors.push(...inspectDialog(d).filter(x=>x.level==='error').map(x=>x.message));
-    if(new Set(hub.dialogs.map(d=>d.id)).size!==hub.dialogs.length)errors.push('Duplicate dialogue ID');
+    if(new Set(hub.dialogs.map(d=>d.id)).size!==hub.dialogs.length)errors.push('Повтор ID диалога');
     return [...new Set(errors)];
   }
-  globalThis.GRPGHubCoreV156={clone,ids,kind,isHub,trader,hubOf,stateFor,storeState,hasItem,hasTextItem,key,completedDialog,destination,reason,visible,access,dialogReason,nodeReason,choiceReason,dialogsFor,effects,advance,use,merchantErrors,merchantRotation,purchase,sell,canMove,inspectDialog,validate};
+  globalThis.GRPGHubCoreV156={emotions333,npcPortrait,completedNode,openingNode,openingLine,clone,ids,kind,isHub,trader,hubOf,stateFor,storeState,hasItem,hasTextItem,key,completedDialog,destination,reason,visible,access,dialogReason,nodeReason,choiceReason,dialogsFor,effects,advance,use,merchantErrors,merchantRotation,purchase,sell,canMove,inspectDialog,validate};
 })();

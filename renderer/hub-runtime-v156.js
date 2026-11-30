@@ -274,10 +274,10 @@
     function objectNow(id,p,s,h){const o=h.maps.find(m=>m.id===s.mapId)?.objects.find(o=>o.id===id);if(!o||!C.visible(o,p,s))throw new Error('Объект недоступен');S.assertObject(h,o,p,s);return o;}
     function select(id){
       if(walking)return;refresh();const o=ctx?.map.objects.find(o=>o.id===id);if(!o||!S.inSight(ctx.map,ctx.state,B.currentPlayer(),o))return;
-      const p=B.currentPlayer(),why=S.interactionReason(ctx.map,ctx.state,p,o)||C.access(o,p,ctx.state),dialogs=C.dialogsFor(ctx.hub,o,p,ctx.state);
+      const p=B.currentPlayer(),why=S.interactionReason(ctx.map,ctx.state,p,o)||C.access(o,p,ctx.state),dialogs=C.dialogsFor(ctx.hub,o,p,ctx.state).filter(d=>C.openingLine(d,p,ctx.state,o));
       closeInteraction();interactionId=id;
       const menu=document.createElement('div');menu.className='hub-interaction-v167';menu.dataset.interactionPopover='';
-      const actions=`${o.type==='storage' && B.hubRequest && window.GRPGHubMultiplayerV221 ? '<button class="primary" data-storage>ОТКРЫТЬ ЯЩИК</button>' : ''}${['door','terminal','transition','item'].includes(o.type)||o.setFlag||o.clearFlag?'<button class="primary" data-use>ИСПОЛЬЗОВАТЬ</button>':''}${dialogs.map(d=>`<button class="secondary" data-dialog="${esc(d.id)}">${esc(d.name||'Диалог')}</button>`).join('')}${C.trader(o)?'<button class="secondary" data-trade>ТОРГОВАТЬ</button>':''}`;
+      const actions=`${o.type==='storage' && B.hubRequest && window.GRPGHubMultiplayerV221 ? '<button class="primary" data-storage>ОТКРЫТЬ ЯЩИК</button>' : ''}${['door','terminal','transition','item'].includes(o.type)||o.setFlag||o.clearFlag?'<button class="primary" data-use>ИСПОЛЬЗОВАТЬ</button>':''}${dialogs.map(d=>`<button class="secondary" data-dialog="${esc(d.id)}">${esc(C.openingLine(d,p,ctx.state,o))}</button>`).join('')}${C.trader(o)?'<button class="secondary" data-trade>ТОРГОВАТЬ</button>':''}`;
       menu.innerHTML=`<button class="primary" data-interact-toggle aria-expanded="false" aria-controls="hub-interaction-options-v167">ВЗАИМОДЕЙСТВОВАТЬ</button><div id="hub-interaction-options-v167" data-interaction-options hidden><b>${esc(o.name||'Объект')}</b>${why?`<p>${esc(why)}</p>`:''}<div class="hub-actions-v153">${actions||'<p>Нет доступных действий.</p>'}</div><div data-status role="status"></div></div>`;
       B.root().querySelector('.hub-camera-v164').append(menu);
       Array.from(B.root().querySelectorAll('[data-object]')).find(n=>n.dataset.object===id)?.classList.add('selected');

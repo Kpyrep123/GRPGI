@@ -810,6 +810,12 @@ async function normalizeSnapshotImagesForCloud(config = {}, snapshot = {}) {
   const npcs = clone?.world?.npcs?.NPCS || {};
   for (const npc of Object.values(npcs)) {
     await ensureEntityImageOnBackend(config, npc, { section: 'npcs' });
+    for (const emotion of ['neutral','angry','laughing','disgusted']) {
+      if (!npc.emotionPortraits?.[emotion]) continue;
+      const portrait = {id:npc.id,name:npc.name,image:npc.emotionPortraits[emotion]};
+      await ensureEntityImageOnBackend(config, portrait, {section:'npcs',preferredStem:(npc.id||'npc')+'_'+emotion});
+      npc.emotionPortraits[emotion] = portrait.image;
+    }
   }
   const equipment = clone?.world?.equipment?.EQUIPMENT || {};
   for (const item of Object.values(equipment)) {
