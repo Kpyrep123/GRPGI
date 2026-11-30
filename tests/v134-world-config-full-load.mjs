@@ -115,21 +115,42 @@ run(`
 render('tasks','task_example');
 w.currentForm=w.document.getElementById('config-editor-form');
 w.currentForm.querySelector('[name="destinationPlanetId"]').value='task_planet';
+w.currentForm.elements.classification.value='main';w.currentForm.elements.difficulty.value='4';w.currentForm.elements.contract.checked=true;w.currentForm.elements.difficultyNote.value='Нужна защита от газа';
+for(const option of w.currentForm.elements.taskKinds.options)option.selected=['negotiation','infiltration'].includes(option.value);
+assert(w.currentForm.querySelector('.checkbox-picker-v172'),'task kinds use shared multi-picker');
+assert.equal(w.GRPGTaskMetaV334.badges({}),'','legacy tasks have no invented metadata');
+assert.equal(w.currentForm.elements.sourceAuthor.disabled,true);
+for(const option of w.currentForm.elements.atmospheres.options)option.selected=['dark','detective','horror'].includes(option.value);
+w.currentForm.elements.originality.value='adaptation';w.currentForm.elements.originality.dispatchEvent(new w.Event('change',{bubbles:true}));
+assert.equal(w.currentForm.querySelector('[data-task-source-v335]').hidden,false);assert.equal(w.currentForm.elements.sourceAuthor.required,true);
+assert.throws(()=>w.GRPGTaskMetaV334.collect(w.currentForm),/Укажите автора/);
+w.currentForm.elements.sourceAuthor.value='Автор произведения';w.currentForm.elements.sourceWork.value='Название произведения';
+
+
 w.currentForm.querySelector('[name="relatedArticleIds"][value="task_article"]').checked=true;
 await run('Configurator.submit({preventDefault(){},currentTarget:window.currentForm})');
 let savedTask=JSON.parse(fs.readFileSync(path.join(scratch,'world.json'),'utf8')).tasks.TASKS.task_example;
+assert.equal(savedTask.classification,'main');assert.equal(savedTask.difficulty,'4');assert.equal(savedTask.contract,true);assert.deepEqual(savedTask.taskKinds,['negotiation','infiltration']);assert.equal(savedTask.difficultyNote,'Нужна защита от газа');
+assert.deepEqual(savedTask.atmospheres,['dark','detective','horror']);assert.equal(savedTask.originality,'adaptation');assert.equal(savedTask.sourceAuthor,'Автор произведения');assert.equal(savedTask.sourceWork,'Название произведения');
 assert.equal(savedTask.destinationPlanetId,'task_planet');
 assert.deepEqual(savedTask.relatedArticleIds,['task_article']);
 await run('window.electronAPI.loadWorldData().then(result=>applyWorldData(result.world))');
 render('tasks','task_example');
 assert.equal(w.document.querySelector('[name="destinationPlanetId"]').value,'task_planet');
+assert.equal(w.document.querySelector('[name="classification"]').value,'main');assert.equal(w.document.querySelector('[name="difficulty"]').value,'4');assert.equal(w.document.querySelector('[name="taskKinds"]').selectedOptions.length,2);
+assert.equal(w.document.querySelector('[name="atmospheres"]').selectedOptions.length,3);assert.equal(w.document.querySelector('[name="sourceAuthor"]').value,'Автор произведения');assert.equal(w.document.querySelector('[data-task-source-v335]').hidden,false);
+// Restored draft choices take precedence over initial metadata controls.
+const originalityDraft=w.document.querySelector('[name="originality"]');originalityDraft.value='borrowed';originalityDraft.dispatchEvent(new w.Event('change',{bubbles:true}));
+render('tasks','task_example');assert.equal(w.document.querySelector('[name="originality"]').value,'borrowed');assert(w.document.querySelector('[data-task-source-v335]').hidden);assert.equal(run('Data.tasks.task_example.originality'),'adaptation');
+run("FormDrafts.clear(FormDrafts.configKey('tasks','task_example'))");render('tasks','task_example');assert.equal(w.document.querySelector('[name="originality"]').value,'adaptation');assert.equal(w.document.querySelector('[name="atmospheres"]').selectedOptions.length,3);
 run('UI.renderTasks()');
 const taskTile=w.document.querySelector('#tasks-content [data-task-id="task_example"]');
-assert.match(taskTile.textContent,/Планета задания/);
+assert.match(taskTile.textContent,/Планета задания/);assert(taskTile.classList.contains('task-class-main-v334'));assert.equal(taskTile.querySelectorAll('.task-difficulty-v334 i.filled').length,4);assert(!taskTile.textContent.includes('Нужна защита от газа'),'cards stay concise');
+assert.match(taskTile.querySelector('.task-atmospheres-v335').textContent,/Мрачная, Детективная \+1/);assert.match(taskTile.querySelector('.task-originality-v335').textContent,/По произведению.*Автор произведения/);
 assert(!w.document.querySelector('#tasks-content [data-entity="article"]'));
 taskTile.click();
 const taskReader=w.document.querySelector('#task-reader');
-assert(taskReader.open);
+assert(taskReader.open);assert.match(taskReader.textContent,/Хоррор/);assert.match(taskReader.textContent,/Название произведения/);assert.match(taskReader.textContent,/Автор произведения/);assert.match(taskReader.textContent,/Нужна защита от газа/);assert.match(taskReader.textContent,/Переговоры/);
 assert(taskReader.querySelector('[data-entity="planet"][data-id="task_planet"]'));
 assert(taskReader.querySelector('[data-entity="article"][data-id="task_article"]'));
 taskReader.querySelector('[data-action="close-task-reader"]').click();
