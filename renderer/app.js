@@ -2461,7 +2461,7 @@ window.GRPGInstallGlobalStockExchangeV1074 = function(){
     return `<div class="stock-chart-v1074 ${cls}"><svg viewBox="0 0 ${w} ${h}" role="img" aria-label="История цены за 30 игровых дней"><polyline points="${points}" /></svg><div><span>${esc(formatLoreDateV1075(history[0]?.day, { includeTime:false }))}</span><b>${formatCredits(min)} — ${formatCredits(max)}</b><span>${esc(formatLoreDateV1075(history.at(-1)?.day, { includeTime:false }))}</span></div></div>`;
   }
   function linkedArticlesV1074(item={}) {
-    const rows=(Array.isArray(item.relatedArticleIds)?item.relatedArticleIds:[]).map(id=>Data.getArticle?.(id)).filter(article=>article&&isEntityVisible(article));
+    const rows=(Array.isArray(item.relatedArticleIds)?item.relatedArticleIds:[]).map(id=>Data.getArticle?.(id)).filter(article=>article&&isEntityVisible(article)&&relatedAllowedV336(article));
     if(!rows.length)return'';
     return `<div class="stock-related-v1074"><b>Связанные материалы</b><div>${rows.map(article=>`<a class="secondary" href="article:${esc(article.id)}" data-article-id="${esc(article.id)}">${esc(article.name||article.title||article.id)}</a>`).join('')}</div></div>`;
   }
@@ -3611,8 +3611,12 @@ function getVisibleSystemRoutes(user = App.currentUser) {
   return routes;
 }
 
+function relatedAllowedV336(entity,user=App.currentUser){
+  const campaignId=String(App.activeCampaignId||window.GRPGCampaignTheme?.campaign?.()?.id||''),campaign=Data.getCampaign?.(campaignId);
+  return window.GRPGRelatedMaterialsV336?.allowed(entity,{user,campaignId,eraId:campaign?.era||campaign?.eraId||campaign?.epoch||campaign?.epochId||campaign?.theme})??true;
+}
 function filterVisibleIds(ids, getter, user = App.currentUser) {
-  return (ids || []).filter(id => isEntityVisible(getter.call(Data, id), user));
+  return (ids || []).filter(id => {const e=getter.call(Data,id);return isEntityVisible(e,user)&&relatedAllowedV336(e,user);});
 }
 
 function entityByType(type, id) {
@@ -5724,7 +5728,7 @@ const Configurator = {
           <div class="field"><label>Категория</label><input class="input" name="category" value="${esc(article.category || '')}" placeholder="Архив" /></div>
         </div>
         ${this.renderVisibilityField(article)}
-        <label class="consent-line article-search-only-v1082"><input type="checkbox" name="searchOnly" ${article.searchOnly === true || String(article.searchOnly || '').toLowerCase() === 'true' ? 'checked' : ''}/><span><b>Доступна только по поиску</b><small>Статья скрыта из общего каталога. Игрок с обычным доступом найдёт её только по словам из названия; прямая ссылка из статьи или сообщения откроет материал независимо от назначенных доступов.</small></span></label>
+        <label class="consent-line article-search-only-v1082"><input type="checkbox" name="searchOnly" ${article.searchOnly === true || String(article.searchOnly || '').toLowerCase() === 'true' ? 'checked' : ''}/><span><b>Доступна только по поиску</b><small>Статья скрыта из общего каталога. Игрок с обычным доступом найдёт её только по словам из названия; связанные материалы отображаются только при наличии доступа к ним.</small></span></label>
         <div class="field"><label>Краткое описание</label><textarea class="area" name="summary">${esc(article.summary || '')}</textarea></div>
         <div class="field"><label>Полный текст статьи</label><textarea class="area article-body-editor" name="body">${esc(article.body || '')}</textarea></div>
         <div class="section-title">Связанные материалы</div>
@@ -6124,6 +6128,7 @@ const Configurator = {
     const capture = { type: this.selectedType, selectedId: this.selectedId, context: this.submitContextV309(), base: current ? deep(current) : null };
     this._activeSubmitV309 = capture;
     const submitStarted = performance.now();
+    let relatedTransactionV336=null;
     Debug.log('CONFIG_SUBMIT_START', { type: this.selectedType, oldId });
     try {
       await waitForPendingImageTasks(formEl);
@@ -6192,10 +6197,15 @@ const Configurator = {
       const worldSections = entity.id === oldId
         ? [this.selectedType]
         : this.worldSectionsForEntityChange(this.selectedType, oldId);
+      relatedTransactionV336=this.prepareRelationsV336?.(this.selectedType,oldId,entity)||null;
       this.replaceEntity(this.selectedType, oldId, entity);
+      relatedTransactionV336?.apply();
+      worldSections.push(...(relatedTransactionV336?.sections||[]).filter(section=>!worldSections.includes(section)));
       Debug.log('CONFIG_ENTITY_REPLACED', { type: this.selectedType, oldId, newId: entity.id });
       const options = this.selectedType === 'players' ? { playerSync: { playerId: entity.id, oldId } } : { worldSections };
       const saved = await this.persistAll(`Сохранён раздел ${WORLD_SECTIONS[this.selectedType].label}`, { ...options, deferRenderV309: true });
+      if(!saved?.localSaved)relatedTransactionV336?.rollback();
+      relatedTransactionV336=null;
       const newerDraft = JSON.stringify(FormDrafts.store[draftKey]) !== capture.draftSignature;
       if (newerDraft) FormDrafts.retainV309(draftKey);
       if (saved?.localSaved && !newerDraft && capture.context === this.submitContextV309()) {
@@ -6212,6 +6222,7 @@ const Configurator = {
       Debug.log('CONFIG_SUBMIT_TOTAL_TIMING', { elapsedMs: Math.round(performance.now() - submitStarted), localSaved: saved?.localSaved, syncOk: saved?.sync?.ok, status: saved?.sync?.status });
       requestAnimationFrame(() => requestAnimationFrame(() => Debug.log('CONFIG_SUBMIT_PAINT_TIMING', { elapsedMs: Math.round(performance.now() - submitStarted) })));
     } catch (error) {
+      relatedTransactionV336?.rollback();
       Debug.error('CONFIG_SUBMIT_FAILED', {
         type: this.selectedType,
         oldId,

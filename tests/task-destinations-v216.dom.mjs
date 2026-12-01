@@ -14,7 +14,7 @@ window.matchMedia = () => ({ matches: false });
 const html = read('index.html');
 window.document.write(html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, ''));
 assert(html.indexOf('src="./task-map-v216.js') < html.indexOf('src="./app.js'));
-for (const file of ['task-meta-v334.js','task-map-v216.js', 'rich-text-scope.js', 'market-engine.js', 'player-sync-core.js', 'damage-types-v202.js', 'weapon-handling-v203.js', 'player-credentials-v212.js', 'player-auth-v212.js']) {
+for (const file of ['related-materials-v336.js','task-meta-v334.js','task-map-v216.js', 'rich-text-scope.js', 'market-engine.js', 'player-sync-core.js', 'damage-types-v202.js', 'weapon-handling-v203.js', 'player-credentials-v212.js', 'player-auth-v212.js']) {
   run(read(file));
 }
 assert.equal(read('task-map-v216.js'), fs.readFileSync(new URL('../renderer/task-map-v216.js', import.meta.url), 'utf8'));
@@ -30,7 +30,7 @@ const { App, compileData, bindGlobalEvents, renderAffectedScreens, openCharacter
 const planet = (id, name, visibility = openTo('p')) => ({ id, name, visibility });
 const world = {
   players: { PLAYER_TEMPLATES: {
-    p: { id: 'p', displayName: 'Player One', role: 'player', campaignIds: ['main'] },
+    p: { id: 'p', displayName: 'Player One', role: 'player', campaignIds: ['main','other-campaign'] },
     q: { id: 'q', displayName: 'Player Two', role: 'player', campaignIds: ['main'] }
   } },
   news: { NEWS_LIST: [{ id: 'headline', title: 'Campaign headline', body: '<p>Feed post</p>' }] },
@@ -46,10 +46,11 @@ const world = {
   } },
   articles: { ARTICLES: {
     briefing: { id: 'briefing', title: 'Task Briefing', body: '<p>Briefing body</p>', visibility: openTo('p') },
-    classified: { id: 'classified', title: 'Hidden Article', visibility: openTo('other') }
+    classified: { id: 'classified', title: 'Hidden Article', visibility: openTo('other') },
+    otherCampaign: {id:'otherCampaign',title:'OTHER CAMPAIGN SECRET',visibility:{campaignIds:['other-campaign']}}
   } },
   tasks: { TASK_LIST: [
-    { ...task('Task Open', 'open', 'home'),classification:'main',difficulty:'3',contract:true,atmospheres:['dark','detective','horror'],originality:'adaptation',sourceAuthor:'Test Author',sourceWork:'Test Work',taskKinds:['recon'],difficultyNote:'Prepare gas protection', subtitle: 'Brief subtitle', summary: 'Full summary', body: '<p>Full mission body</p>', reward: 5000000, image: 'https://grpgi.test/mission.png', relatedArticleIds: ['briefing', 'classified'] },
+    { ...task('Task Open', 'open', 'home'),classification:'main',difficulty:'3',contract:true,atmospheres:['dark','detective','horror'],originality:'adaptation',sourceAuthor:'Test Author',sourceWork:'Test Work',taskKinds:['recon'],difficultyNote:'Prepare gas protection', subtitle: 'Brief subtitle', summary: 'Full summary', body: '<p>Full mission body</p>', reward: 5000000, image: 'https://grpgi.test/mission.png', relatedArticleIds: ['briefing', 'classified', 'otherCampaign'] },
     { ...task('Task Active', 'active', 'home'),classification:'side',difficulty:'unknown',originality:'borrowed', reward: '5 000 000 cr' },
     { ...task('Task Same Destination', 'active', 'home'), reward: 0 },
     { ...task('Task Complete', 'completed', 'finished'), reward: 'Пропуск в док' },
@@ -106,6 +107,7 @@ try {
   assert.match(reader.textContent, /Full summary.*Full mission body/s);
   assert(reader.querySelector('[data-related-type="planet"][data-related-id="home"]'));
   assert(!reader.querySelector('[data-related-id="classified"]'));
+  assert(!reader.querySelector('[data-related-id="otherCampaign"]'));assert(!reader.textContent.includes('OTHER CAMPAIGN SECRET'),'membership in another campaign must not reveal its materials in the active one');
   reader.querySelector('[data-action="close-task-reader"]').click();
   assert(!reader.open);
   tile.click();
