@@ -2397,6 +2397,8 @@ function drawWebEraSystemMarkerV1050(ctx, p, r, palette, active = false, markerC
     if (type === 'flora') entity = App.data.flora.get(key) || null;
     if (type === 'fauna') entity = App.data.fauna.get(key) || null;
     if (type === 'player') entity = App.data.players.get(key) || null;
+    if(type==='task')entity=App.data.tasksList.find(t=>t.id===key)||null;
+    if(['organization','faction','skill','campaign'].includes(type))entity=App.data[{organization:'organizations',faction:'factions',skill:'skills',campaign:'campaigns'}[type]]?.get(key)||null;
     return entity && !entity.id ? { ...entity, id: key } : entity;
   }
 
@@ -2411,11 +2413,15 @@ function drawWebEraSystemMarkerV1050(ctx, p, r, palette, active = false, markerC
     return entity.summary || '';
   }
 
+  function relatedAllowedV336(entity){
+    const user=App.data.players.get(String(App.session?.userId||''))||{id:App.session?.userId,role:App.session?.role},campaign=activeCampaignForVisibilityWebV1088(user);
+    return window.GRPGRelatedMaterialsV336?.allowed(entity,{user,campaignId:App.session?.campaignId||App.ui?.selectedCampaignId||campaign?.id,eraId:campaignVisibilityEraWebV1088(campaign)})??true;
+  }
   function visibleRelatedEntitiesWebV1100(type, ids = []) {
     const playerId = App.session?.userId || '';
     return uniqueRelatedIdsWebV1100(ids)
       .map(id => relatedEntityWebV1100(type, id))
-      .filter(entity => entity && visibleForPlayer(entity, playerId));
+      .filter(entity => entity && visibleForPlayer(entity, playerId) && relatedAllowedV336(entity));
   }
 
   function renderRelatedEntityButtonWebV1100(type, entity) {
@@ -2444,7 +2450,8 @@ function drawWebEraSystemMarkerV1050(ctx, p, r, palette, active = false, markerC
       renderRelatedSectionWebV1100('npc', article.relatedNpcIds, 'Связанные NPC'),
       renderRelatedSectionWebV1100('item', article.relatedItemIds, 'Связанные предметы'),
       renderRelatedSectionWebV1100('flora', article.relatedFloraIds, 'Связанная флора'),
-      renderRelatedSectionWebV1100('fauna', article.relatedFaunaIds, 'Связанная фауна')
+      renderRelatedSectionWebV1100('fauna', article.relatedFaunaIds, 'Связанная фауна'),
+      ...Object.entries(window.GRPGRelatedMaterialsV336?.definitions||{}).filter(([section])=>!['articles','planets','npcs','equipment','flora','fauna'].includes(section)).map(([, [field,kind,label]])=>renderRelatedSectionWebV1100(kind,article[field],label))
     ].filter(Boolean).join('');
   }
 
@@ -2642,6 +2649,7 @@ function drawWebEraSystemMarkerV1050(ctx, p, r, palette, active = false, markerC
         </article>
       `;
     }
+    if(['organization','faction','skill','campaign'].includes(type))return `<article class="article-card">${renderEntityThumb(entity,'hero')}<h3>${esc(entity.name||entity.title||entity.id)}</h3><div class="article-body">${normalizeRichHtml(entity.description||entity.summary||entity.body||'')}</div>${renderRelatedSectionWebV1100('article',entity.relatedArticleIds,'Связанные статьи')}</article>`;
     return '<div class="placeholder">Нет содержимого.</div>';
   }
 
@@ -2659,7 +2667,7 @@ function drawWebEraSystemMarkerV1050(ctx, p, r, palette, active = false, markerC
     const directRelatedSource = directRelatedTarget
       ? relatedEntityWebV1100(directRelatedTarget.type, directRelatedTarget.id)
       : null;
-    const directRelatedEntity = directRelatedSource && visibleForPlayer(directRelatedSource, App.session?.userId || '')
+    const directRelatedEntity = directRelatedSource && visibleForPlayer(directRelatedSource, App.session?.userId || '') && relatedAllowedV336(directRelatedSource)
       ? { ...directRelatedSource, _type: directRelatedTarget.type }
       : null;
     const entity = listedEntity || (directArticle ? { ...directArticle, _type: 'article' } : null) || directRelatedEntity;
@@ -3787,8 +3795,9 @@ function drawWebEraSystemMarkerV1050(ctx, p, r, palette, active = false, markerC
     const id = String(idValue || '').trim();
     const entity = relatedEntityWebV1100(type, id);
     if (!entity) return notify('Связанная запись не найдена', 'warn');
-    if (!visibleForPlayer(entity, App.session?.userId || '')) return notify('Связанная запись недоступна текущему профилю', 'warn');
+    if (!visibleForPlayer(entity, App.session?.userId || '') || !relatedAllowedV336(entity)) return notify('Связанная запись недоступна текущему профилю', 'warn');
     closeProfileItemModalV1060();
+    if(type==='task')return openTaskReader(id);
     if (type === 'article') return openArticleById(id);
     if (type === 'planet') return openPlanet(id);
     if (['system', 'item'].includes(type)) {
@@ -5663,7 +5672,7 @@ function stockFeesV213(fees){if(!fees)return 'Тарифы загрузятся 
     if(history.length<2)return'';const values=history.map(row=>Number(row.price||0)),min=Math.min(...values),max=Math.max(...values),span=Math.max(1,max-min),width=420,height=110,pad=8,points=history.map((row,index)=>`${pad+(index/(history.length-1))*(width-pad*2)},${height-pad-((Number(row.price||0)-min)/span)*(height-pad*2)}`).join(' '),last=history[history.length-1];
     return`<div class="stock-chart-v1074 ${stockChangeClassWebV1074(values[values.length-1]-values[0])}"><svg viewBox="0 0 ${width} ${height}" role="img" aria-label="История цены за 30 игровых дней"><polyline points="${points}" /></svg><div><span>${esc(formatDate(history[0]?.day))}</span><b>${formatCredits(min)} — ${formatCredits(max)}</b><span>${esc(formatDate(last?.day))}</span></div></div>`;
   }
-  function stockRelatedArticlesWebV1074(item={}){const player=currentPlayer(),rows=(Array.isArray(item.relatedArticleIds)?item.relatedArticleIds:[]).map(id=>App.data.articles.get(String(id))).filter(article=>article&&visibleForPlayer(article,player?.id));if(!rows.length)return'';return`<div class="stock-related-v1074"><b>Связанные материалы</b><div>${rows.map(article=>`<button class="secondary" type="button" data-action="open-article" data-article-id="${esc(article.id)}">${esc(article.name||article.title||article.id)}</button>`).join('')}</div></div>`;}
+  function stockRelatedArticlesWebV1074(item={}){const player=currentPlayer(),rows=(Array.isArray(item.relatedArticleIds)?item.relatedArticleIds:[]).map(id=>App.data.articles.get(String(id))).filter(article=>article&&visibleForPlayer(article,player?.id)&&relatedAllowedV336(article));if(!rows.length)return'';return`<div class="stock-related-v1074"><b>Связанные материалы</b><div>${rows.map(article=>`<button class="secondary" type="button" data-action="open-article" data-article-id="${esc(article.id)}">${esc(article.name||article.title||article.id)}</button>`).join('')}</div></div>`;}
   function stockOfferTileWebV1074(offer){const item=App.data.items.get(offer.itemId);if(!item)return'';return`<button class="stock-quote-tile-v1074 ${stockSelectionWebV1074?.source==='market'&&stockSelectionWebV1074.itemId===item.id?'selected':''} ${stockChangeClassWebV1074(offer.change)}" type="button" draggable="true" data-web-stock-v1074 data-source="market" data-item-id="${esc(item.id)}"><span>${esc(stockTickerWebV1074(item))}</span><b>${esc(item.name||item.id)}</b><strong>${formatCredits(offer.price)}</strong><small>${offer.change>=0?'▲':'▼'} ${Math.abs(Number(offer.changePercent||0)).toFixed(2)}% · ${signedCreditsWebV1074(offer.change)}</small></button>`;}
   const stockLedgerLabelsWebV150={buy:'ПОКУПКА',sell:'ПРОДАЖА',open_long:'ЛОНГ',close_long:'ЗАКРЫТИЕ ЛОНГА',open_short:'ШОРТ',close_short:'ЗАКРЫТИЕ ШОРТА',liquidation_long:'ЛИКВИДАЦИЯ ЛОНГА',liquidation_short:'ЛИКВИДАЦИЯ ШОРТА',fees:'КОМИССИИ',dm_add:'ВЫДАНО ДМОМ',dm_set:'ИЗМЕНЕНО ДМОМ',dm_delete:'УДАЛЕНО ДМОМ'};
   function stockLedgerTimeWebV150(row){const date=new Date(row.createdAt||row.marketDay||0);return Number.isFinite(date.getTime())?date.toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',year:'2-digit',hour:'2-digit',minute:'2-digit'}):String(row.marketDay||'—');}

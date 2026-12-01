@@ -1,18 +1,27 @@
 /* Use the active era palette, preserving compact task geometry. */
 .task-class-main-v334{--task-class-color:var(--accent,#c5a36d)}
-.task-class-side-v334{--task-class-color:var(--muted,#a39b8d)}
-.task-class-personal-v334{--task-class-color:color-mix(in srgb,var(--accent,#c5a36d) 45%,var(--text,#eee))}
+.task-class-side-v334{--task-class-color:color-mix(in srgb,var(--ok,#82b39a) 85%,var(--muted,#a39b8d))}
+.task-class-personal-v334{--task-class-color:color-mix(in srgb,var(--accent,#c5a36d) 35%,var(--danger,#c77f85))}
 :is(.task-tile,.gp-card)[class]:is(.task-class-main-v334,.task-class-side-v334,.task-class-personal-v334){border-inline-start:3px solid var(--task-class-color)}
 .task-meta-v334{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:10px;line-height:1.3;letter-spacing:.02em;color:var(--muted,#a39b8d);margin:2px 0;min-width:0}
 .task-meta-v334 .task-class-label-v334{color:var(--task-class-color,var(--text,#eee));font-weight:600}
 .task-difficulty-v334{display:inline-flex;gap:2px;align-items:center;white-space:nowrap;cursor:help}
 .task-difficulty-v334 i{display:block;width:7px;height:4px;border:1px solid var(--muted,#a39b8d);border-radius:1px;opacity:.5}
-.task-difficulty-v334 i.filled{background:var(--accent,#c5a36d);border-color:var(--accent,#c5a36d);opacity:1}
+.task-difficulty-v334 i.filled{background:var(--task-difficulty-color,var(--muted,#a39b8d));border-color:var(--task-difficulty-color,var(--muted,#a39b8d));opacity:1}
 .task-details-meta-v334{display:grid;gap:7px;margin:8px 0;color:var(--muted,#a39b8d)}
-.task-details-meta-v334:empty{display:none}.task-details-meta-v334 p{margin:0;font-size:12px}.task-kinds-v334{display:flex;flex-wrap:wrap;gap:6px}.task-kinds-v334>span{border:1px solid var(--line,#65563f);border-radius:4px;padding:2px 6px;font-size:11px}
+.task-details-meta-v334:empty{display:none}.task-details-meta-v334 p{margin:0;font-size:12px}.task-kinds-v334{display:flex;flex-wrap:wrap;gap:6px}.task-kinds-v334>span{border:1px solid var(--stroke2,var(--line,#65563f));border-radius:4px;padding:2px 6px;font-size:11px}
 /* At most one extra compact line, irrespective of how many atmospheres are chosen. */
 .task-story-v335{display:flex;gap:8px;align-items:center;min-width:0;max-width:100%;font-size:10px;line-height:1.35;color:var(--muted,#a39b8d)}
 .task-story-v335>span{display:block;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .task-source-v335{display:grid;gap:4px}.task-source-v335>span{font-size:12px;overflow-wrap:anywhere}.task-atmosphere-details-v335>small{display:block;margin-bottom:5px}
 [data-task-source-v335][hidden]{display:none!important}
 .gp-task-option-v334>[data-task-vote]>span{min-width:0;flex:1}
+
+/* Restrained semantic colors; text and segment count also convey the level. */
+.task-difficulty-1-v336{--task-difficulty-color:var(--ok,#82b39a)}.task-difficulty-2-v336{--task-difficulty-color:color-mix(in srgb,var(--ok,#82b39a),var(--warn,#d0b07b))}.task-difficulty-3-v336{--task-difficulty-color:var(--warn,#d0b07b)}.task-difficulty-4-v336{--task-difficulty-color:color-mix(in srgb,var(--warn,#d0b07b),var(--danger,#c77f85))}.task-difficulty-5-v336{--task-difficulty-color:var(--danger,#c77f85)}
+.task-difficulty-v334{padding:4px 6px;border:1px solid color-mix(in srgb,var(--task-difficulty-color,var(--muted,#a39b8d)) 50%,transparent);border-radius:4px;background:color-mix(in srgb,var(--task-difficulty-color,var(--muted,#a39b8d)) 7%,transparent)}
+.task-details-meta-v334{padding:10px 12px;border:1px solid var(--stroke2,var(--line,#65563f));border-radius:6px;background:color-mix(in srgb,var(--accent,#c5a36d) 3%,transparent)}
+.task-atmospheres-v335{border-inline-start:2px solid color-mix(in srgb,var(--muted,#a39b8d) 65%,transparent);padding-inline-start:6px}
+.task-atmosphere-details-v335{border-top:1px solid var(--stroke2,var(--line,#65563f));padding-top:8px}.task-atmosphere-details-v335 .task-kinds-v334>span{border-radius:12px;background:color-mix(in srgb,var(--muted,#a39b8d) 8%,transparent);border-color:transparent}
+.task-source-v335{border-top:1px solid var(--stroke2,var(--line,#65563f));padding-top:8px}.gp-task-copy-v336{flex:1;min-width:0;display:grid;gap:4px}.gp-task-copy-v336>small{overflow-wrap:anywhere}
+@media(max-width:600px){.gp-task-option-v334>.gp-task-copy-v336{flex-basis:100%}.gp-task-option-v334>.secondary{flex:1}}

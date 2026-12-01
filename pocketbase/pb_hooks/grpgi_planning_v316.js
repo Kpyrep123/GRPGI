@@ -99,9 +99,12 @@ function change(ctx,b){const {a,storage,logical,actor}=ctx,now=Date.now();let s;
   if(b.action!=='taskVote')problem('Действие недоступно для голосования за задание');
   if(ctx.dm||!ctx.players.some(p=>p.id===actor))problem('Голосовать может профиль игрока','forbidden');
   if(s.status!=='poll'||(s.voteUntil&&Date.parse(s.voteUntil)<=now))problem('Голосование завершено');
-  const id=String(b.taskId||'');if(id&&(!s.taskIds.includes(id)||!pollIds334(ctx,s).includes(id)))problem('Вариант недоступен','forbidden');
-  if(id&&ctx.tasks[id].status==='completed')problem('Задание уже завершено');
-  q(a,'INSERT INTO grpgi_planning_votes_v316 VALUES({:id},{:actor},0,1,{:dates},{:version}) ON CONFLICT(session,player) DO UPDATE SET interested=0,answered=1,dates=excluded.dates,version=excluded.version',{id:s.id,actor,dates:JSON.stringify(id?[id]:[]),version:s.version}).execute();touch(a,s);return s;
+  const raw=Object.hasOwn(b,'taskIds')?b.taskIds:(b.taskId?[String(b.taskId)]:[]);
+  if(!Array.isArray(raw)||raw.length>12||raw.some(id=>typeof id!=='string'))problem('Некорректные варианты');
+  const ids=Array.from(new Set(raw)),allowed=pollIds334(ctx,s);
+  if(ids.some(id=>!allowed.includes(id)))problem('Вариант недоступен','forbidden');
+  if(ids.some(id=>ctx.tasks[id].status==='completed'))problem('Задание уже завершено');
+  q(a,'INSERT INTO grpgi_planning_votes_v316 VALUES({:id},{:actor},0,1,{:dates},{:version}) ON CONFLICT(session,player) DO UPDATE SET interested=0,answered=1,dates=excluded.dates,version=excluded.version',{id:s.id,actor,dates:JSON.stringify(ids),version:s.version}).execute();touch(a,s);return s;
  }
  requireTask(ctx,s.taskId);ctx.taskId=s.taskId;advance(a,s,now);current(s,b);
  if(['edit','approve','reschedule','cancel','complete'].includes(b.action)){dmOnly(ctx);editable(s,b);}
@@ -165,13 +168,14 @@ function projectDeadline330(s,now){
 function publicSession334(ctx,s,expired){
  const a=ctx.a,eligible=new Map(available(ctx,s).map(p=>[p.id,p])),allVotes=votes(a,s.id).filter(v=>eligible.has(v.player)&&v.version===s.version),mine=allVotes.find(v=>v.player===ctx.actor);
  if(taskPoll334(s)){
-  const ids=pollIds334(ctx,s),valid=allVotes.flatMap(v=>{const dates=JSON.parse(v.dates);return dates.length===1&&pollIds334(ctx,s,eligible.get(v.player)).includes(dates[0])?[{player:v.player,taskId:dates[0]}]:[];});
-  return {...s,taskIds:ids,taskResults:ids.map(id=>({taskId:id,count:valid.filter(v=>v.taskId===id).length})),myTaskId:valid.find(v=>v.player===ctx.actor&&ids.includes(v.taskId))?.taskId||'',canVote:!ctx.dm&&eligible.has(ctx.actor)&&s.status==='poll'&&(!s.voteUntil||Date.parse(s.voteUntil)>Date.now())};
+  const ids=pollIds334(ctx,s),valid=allVotes.flatMap(v=>Array.from(new Set(JSON.parse(v.dates))).filter(id=>ctx.tasks[id]?.status!=='completed'&&pollIds334(ctx,s,eligible.get(v.player)).includes(id)).map(taskId=>({player:v.player,taskId})));
+  const own=valid.filter(v=>v.player===ctx.actor&&ids.includes(v.taskId)).map(v=>v.taskId);
+  return {...s,taskIds:ids,...(ctx.dm?{taskResults:ids.map(id=>{const players=valid.filter(v=>v.taskId===id).map(v=>v.player);return {taskId:id,count:players.length,players};})}:{}),myTaskIds:own,myTaskId:own[0]||'',canVote:!ctx.dm&&eligible.has(ctx.actor)&&s.status==='poll'&&(!s.voteUntil||Date.parse(s.voteUntil)>Date.now())};
  }
  return {...s,roster:regs(a,s.id).map(r=>expired.has(s.id)&&r.status==='reserved'?{...r,status:'expired'}:r),interest:allVotes.filter(v=>v.interested).map(v=>v.player),availability:s.options.map(o=>({id:o.id,players:allVotes.filter(v=>v.answered&&JSON.parse(v.dates).includes(o.id)).map(v=>v.player)})),myVote:mine?{interested:!!mine.interested,answered:!!mine.answered,dates:JSON.parse(mine.dates)}:{interested:false,answered:false,dates:[]},canVote:!s.continuation||s.invited.includes(ctx.actor)};
 }
 function state(e){
- const started=Date.now(),trace={schema:335,requestId:$security.randomString(12),readOnly:true};let failed=true;
+ const started=Date.now(),trace={schema:336,requestId:$security.randomString(12),readOnly:true};let failed=true;
  try{
   const u=timed329(trace,'authMs',()=>auth.actor(e)),storage=u.getString('campaignId'),logical=String(e.requestInfo().query?.logicalCampaign||storage),a=e.app;let result;
   // SELECTs use PocketBase's reader pool. Never reserve the writer just to read.

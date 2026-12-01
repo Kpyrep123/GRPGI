@@ -123,6 +123,13 @@ try{
  const ballotOp=crypto.randomUUID();assert(command('p',choicePoll,'taskVote',{taskId:'choiceA'},ballotOp).ok);assert(command('p',choicePoll,'taskVote',{taskId:'choiceA'},ballotOp).ok);assert.equal(pollFor().taskResults.find(t=>t.taskId==='choiceA').count,1);
  assert.equal(command('p',choicePoll,'taskVote',{taskId:'choiceB'},ballotOp).code,'conflict');assert(command('p',choicePoll,'taskVote',{taskId:'choiceB'}).ok);assert.equal(pollFor().taskResults.find(t=>t.taskId==='choiceA').count,0);assert.equal(pollFor('p').myTaskId,'choiceB');
  assert.equal(db.prepare('SELECT count(*) AS n FROM grpgi_planning_votes_v316 WHERE session=? AND player=?').get(choicePoll.id,'p').n,1);
+ assert(command('p',choicePoll,'taskVote',{taskIds:['choiceA','choiceB','choiceA']}).ok);
+ assert.deepEqual(Array.from(pollFor('p').myTaskIds),['choiceA','choiceB']);
+ assert.equal(pollFor().taskResults.find(t=>t.taskId==='choiceA').count,1);assert.deepEqual(Array.from(pollFor().taskResults.find(t=>t.taskId==='choiceB').players),['p']);
+ assert(!Object.hasOwn(pollFor('p'),'taskResults'),'players receive no totals or voters');
+ assert.equal(command('p',choicePoll,'taskVote',{taskIds:['choiceA','secretChoice']}).code,'forbidden');
+ assert.equal(command('p',choicePoll,'taskVote',{taskIds:'choiceA'}).code,'invalid');
+ assert.deepEqual(Array.from(pollFor('p').myTaskIds),['choiceA','choiceB'],'invalid ballot does not erase the previous selection');
  assert(command('q',choicePoll,'taskVote',{taskId:'secretChoice'}).ok);assert(!JSON.stringify(pollFor('p')).includes('secretChoice'));
  assert(command('p',choicePoll,'taskVote',{taskId:''}).ok);assert.equal(pollFor('p').myTaskId,'');
  extraTasks[1].status='completed';writeTasks();assert.equal(command('p',choicePoll,'taskVote',{taskId:'choiceB'}).code,'invalid');extraTasks[1].status='open';writeTasks();
