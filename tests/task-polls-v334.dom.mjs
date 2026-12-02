@@ -41,7 +41,7 @@ for(const folder of ['renderer','deploy/site/app']){
   confirm=false;const beforeDelete=calls.filter(c=>c.body?.action==='delete').length;click('[data-delete-session="meeting"]');await wait();assert.equal(calls.filter(c=>c.body?.action==='delete').length,beforeDelete);
   confirm=true;click('[data-delete-session="meeting"]');await wait();assert(!q('[data-delete-session="meeting"]'));click('[data-delete-session="task-poll"]');await wait();assert.equal(w.document.querySelectorAll('[data-delete-session]').length,0);
   assert.equal(w.localStorage.length,0);assert.equal(tasks.length,4,'deleting planning records does not delete tasks');
-  who='p';api.mount();await wait();assert(!q('[data-tab="manage"]'));assert(q('[data-tab="missions"]').classList.contains('active'),'switching from maintenance to a player restores the task tab');
+  who='p';api.mount();await wait();assert(!q('[data-tab="manage"]'));assert(!q('.gp-tabs'));assert.match(q('[data-gp-view]').textContent,/нет активных встреч/);
   console.log('PASS '+folder+' task polls v334: real creation/checkbox picker, private multi-choice change/withdraw/lost-response retry, player/DM controls, separate date workflow, closure, confirmation and management deletion');
  }finally{await w.happyDOM.abort();w.close();}
 }
