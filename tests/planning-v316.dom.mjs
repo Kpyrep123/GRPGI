@@ -11,6 +11,7 @@ try{
  api.mount();await wait();assert.equal(w.document.querySelectorAll('[data-planning-legacy]').length,1);
  assert.equal(w.document.querySelector('[data-planning-legacy]').tagName,'SECTION','task description cannot collapse');
  assert.equal(w.document.querySelector('[data-planning-legacy] summary'),null);
+ assert(!w.document.querySelector('.gp-tabs,.gp-cards'));assert(!w.document.querySelector('.game-planning-v316').textContent.includes('Ближайшие встречи'));
  w.document.querySelector('[data-open]').click();let dates=w.document.querySelector('[data-availability]');assert(w.document.querySelector('.checkbox-picker-v172'));for(const o of dates.options)o.selected=true;dates.dispatchEvent(new w.Event('change'));await api.refresh(true);assert.equal(w.document.querySelector('[data-availability]').selectedOptions.length,2,'polling retains all selected date drafts');
  loseReply=true;w.document.querySelector('[data-vote]').click();await wait();assert.match(w.document.querySelector('[data-gp-status]').textContent,/Response lost/);const first=calls.filter(c=>c.body?.action==='vote').at(-1).body;assert(w.localStorage.length);w.document.querySelector('[data-vote]').click();await wait();const retry=calls.filter(c=>c.body?.action==='vote').at(-1).body;assert.equal(retry.operation,first.operation,'lost response retry reuses receipt operation');assert.equal(w.localStorage.length,0);assert.equal(s().myVote.dates.length,2);assert.equal(s().roster.length,0);
  who='gm';api.mount();await wait();w.document.querySelector('[data-tab="poll"]').click();const approval=w.document.querySelector('[data-approve]');approval.elements.optionId.value='b';approval.dispatchEvent(new w.Event('input',{bubbles:true}));await api.refresh(true);assert.equal(w.document.querySelector('[data-approve]').elements.optionId.value,'b','DM decision survives polling');w.document.querySelector('[data-approve]').dispatchEvent(new w.Event('submit',{cancelable:true}));await wait();assert.equal(s().status,'open');
@@ -34,7 +35,7 @@ try{
    call(route,body,query,options){attempts++;if(attempts===1){firstSignal=options.signal;return new Promise(resolve=>{late=resolve;});}return Promise.resolve(state());}});
  loadApi.mount();await new Promise(resolve=>setTimeout(resolve,40));
  assert.match(loadHost.textContent,/Сервер не ответил вовремя/);assert(firstSignal.aborted);
- loadHost.querySelector('[data-refresh]').click();await wait();assert(loadHost.querySelector('.gp-tabs'));assert.equal(attempts,2);
+ loadHost.querySelector('[data-refresh]').click();await wait();assert(loadHost.querySelector('[data-gp-view]'));assert.equal(attempts,2);
  late({...state(),tasks:[{id:'stale',title:'STALE TIMEOUT DATA'}]});await wait();assert(!loadHost.textContent.includes('STALE TIMEOUT DATA'));
  loadIdentity='';loadApi.mount();
  // A forced retry supersedes an active request immediately, before its deadline.
@@ -47,12 +48,12 @@ try{
  // Changing viewer starts its own request even while the former request is pending.
  const oldRefresh=swapApi.refresh();swapIdentity='q';swapApi.mount();assert.equal(swapCalls,4);assert(pending[2].signal.aborted);
  pending[3].resolve({...state(),playerId:'q'});await wait();pending[2].resolve({...state(),playerId:'p'});await oldRefresh;
- assert(loadHost.querySelector('.gp-tabs'));swapIdentity='';swapApi.mount();
+ assert(loadHost.querySelector('[data-gp-view]'));swapIdentity='';swapApi.mount();
  // Invalid/unchanged-without-cache responses report an error, then recover cleanly.
  let invalidIdentity='p',valid=false;
  const invalidApi=w.GRPGGamePlanningV316.create({root:()=>loadHost,identity:()=>invalidIdentity,campaign:()=> 'story',call:async()=>valid?state():{ok:true,unchanged:true}});
  invalidApi.mount();await wait();assert.match(loadHost.textContent,/неполные данные/);valid=true;
- await invalidApi.refresh(true);assert(loadHost.querySelector('.gp-tabs'));assert(!loadHost.textContent.includes('неполные данные'));
+ await invalidApi.refresh(true);assert(loadHost.querySelector('[data-gp-view]'));assert(!loadHost.textContent.includes('неполные данные'));
  invalidIdentity='';invalidApi.mount();
  console.log('PASS v316 real shared DOM: tabs, checkbox multi-dates, poll draft preservation, lost response receipt retry, approval, explicit enrollment, reschedule/reconfirmation, cancel, overlay and logout');
 }finally{await w.happyDOM.close();}
