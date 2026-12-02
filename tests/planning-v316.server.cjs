@@ -134,6 +134,16 @@ try{
  assert(command('p',choicePoll,'taskVote',{taskId:''}).ok);assert.equal(pollFor('p').myTaskId,'');
  extraTasks[1].status='completed';writeTasks();assert.equal(command('p',choicePoll,'taskVote',{taskId:'choiceB'}).code,'invalid');extraTasks[1].status='open';writeTasks();
  assert.equal(command('p',choicePoll,'closeTaskPoll').code,'forbidden');assert(command('gm',choicePoll,'closeTaskPoll').ok);choicePoll=pollFor();assert.equal(choicePoll.status,'closed');assert.equal(command('p',choicePoll,'taskVote',{taskId:'choiceA'}).code,'invalid');assert.equal(pollFor().taskResults.find(t=>t.taskId==='secretChoice').count,1);
+ // A campaign-wide candidate appears in both the ballot and its task details.
+ const campaignChoice={id:'campaignChoice',title:'Campaign choice',status:'open',visibility:{playerIds:[],campaignIds:['story']}};
+ world.tasks.TASK_LIST.push(campaignChoice);writeTasks();
+ const campaignPoll=pick(['choiceA','campaignChoice']);assert(campaignPoll.ok);
+ const playerCampaignPoll=pollFor('p',campaignPoll.id);
+ assert(playerCampaignPoll.taskIds.includes('campaignChoice'));
+ assert(state('p').tasks.some(t=>t.id==='campaignChoice'));
+ assert(command('p',playerCampaignPoll,'taskVote',{taskIds:['campaignChoice']}).ok);
+ assert(!Object.hasOwn(pollFor('p',campaignPoll.id),'taskResults'));
+ assert(command('gm',pollFor('gm',campaignPoll.id),'delete').ok);
  const timed=pick(['choiceA','choiceB'],{voteUntil:at(1000)});assert(timed.ok);const beforePollDeadline=state('p').revision;now+=1100;assert(!state('p',beforePollDeadline).unchanged,'deadline invalidates the unchanged cursor');assert.equal(command('p',pollFor('p',timed.id),'taskVote',{taskId:'choiceA'}).code,'invalid');assert.equal(pollFor('p',timed.id).canVote,false);
  // Deletion protects ownership, permissions and edit versions, and recovers a lost reply.
  assert.equal(command('p',choicePoll,'delete').code,'forbidden');assert.equal(action('gm',{logicalCampaign:'main',action:'delete',sessionId:choicePoll.id,version:1,editVersion:choicePoll.editVersion}).code,'forbidden');
