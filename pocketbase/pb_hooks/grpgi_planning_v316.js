@@ -41,7 +41,17 @@ function context(a,u,logical,trace,compact=false){const storage=u.getString('cam
  const tasks=timed329(trace,'tasksLoadMs',()=>taskMap(a,storage,trace));return {a,u,storage,logical,actor,dm,players,tasks,viewer:{...own,id:actor,role:dm?'gm':'player'}};
 }
 function taskPoll334(s){return s.kind==='task-poll';}
-function pollIds334(ctx,s,viewer=ctx.viewer){return (s.taskIds||[]).filter(id=>ctx.tasks[id]&&policy.visible(ctx.tasks[id],viewer,ctx.logical));}
+function pollTaskVisible(ctx,task,viewer){
+ if(!task)return false;
+ if(policy.visible(task,viewer,ctx.logical))return true;
+ const access=task.visibility;
+ // A campaign assignment works without an explicit character list. Preserve
+ // explicit character and era restrictions when the author supplied them.
+ return viewer.role!=='gm'&&!access?.playerIds?.length&&Array.isArray(access?.campaignIds)
+  &&access.campaignIds.includes(ctx.logical)
+  &&(!access.eraIds?.length||access.eraIds.includes(viewer.eraId||'technological'));
+}
+function pollIds334(ctx,s,viewer=ctx.viewer){return (s.taskIds||[]).filter(id=>pollTaskVisible(ctx,ctx.tasks[id],viewer));}
 function canView(ctx,s){return taskPoll334(s)?pollIds334(ctx,s).length>0:!!ctx.tasks[s.taskId]&&policy.visible(ctx.tasks[s.taskId],ctx.viewer,ctx.logical);}
 function metadata334(t){const out={};if(t.classification!==undefined)out.classification=['main','side','personal'].includes(t.classification)?t.classification:'';if(t.contract!==undefined)out.contract=t.contract===true;if(t.taskKinds!==undefined)out.taskKinds=Array.isArray(t.taskKinds)?t.taskKinds.filter(k=>['negotiation','investigation','infiltration','combat','recon','escort','retrieval'].includes(k)):[];if(t.difficulty!==undefined)out.difficulty=['1','2','3','4','5','unknown'].includes(String(t.difficulty))?String(t.difficulty):'';if(t.difficultyNote!==undefined)out.difficultyNote=String(t.difficultyNote||'').slice(0,300);if(t.atmospheres!==undefined)out.atmospheres=Array.isArray(t.atmospheres)?Array.from(new Set(t.atmospheres.filter(id=>['adventure','tense','dark','detective','horror','drama','humor','contemplative'].includes(id)))):[];if(t.originality!==undefined)out.originality=['original','borrowed','adaptation'].includes(t.originality)?t.originality:'';if(t.sourceWork!==undefined)out.sourceWork=t.originality==='adaptation'?String(t.sourceWork||'').trim().slice(0,160):'';if(t.sourceAuthor!==undefined)out.sourceAuthor=t.originality==='adaptation'?String(t.sourceAuthor||'').trim().slice(0,120):'';return out;}
 
@@ -192,7 +202,8 @@ function state(e){
     const sessions=timed329(trace,'deadlineProjectionMs',()=>original.map(s=>projectDeadline330(s,now)));
     const revision=timed329(trace,'revisionMs',()=>String(clock)+':'+$security.sha256(JSON.stringify(canonical({taskPolls:taskPolls||undefined,management:management||undefined,viewer:{id:ctx.viewer.id,role:ctx.viewer.role,eraId:ctx.viewer.eraId},tasks:Object.values(ctx.tasks).map(t=>({id:t.id,title:t.title||t.name,summary:t.summary,subtitle:t.subtitle,image:t.image,status:t.status,visibility:t.visibility,...metadata334(t)})),deadlineState:sessions.map(s=>taskPoll334(s)?[s.id,s.status,s.editVersion,!!(s.voteUntil&&Date.parse(s.voteUntil)<=now)]:[s.id,s.status,s.editVersion]),players:ctx.players.map(p=>({id:p.id,name:p.displayName||p.name}))}))));
     trace.unchanged=String(e.requestInfo().query?.since||'')===String(revision);
-    result=trace.unchanged?{ok:true,unchanged:true,revision,serverNow:now}:timed329(trace,'payloadMs',()=>({ok:true,revision,serverNow:Date.now(),dm:ctx.dm,playerId:ctx.actor,players:ctx.players.map(p=>({id:p.id,name:p.displayName||p.name||p.id})),tasks:Object.values(ctx.tasks).filter(t=>ctx.dm||policy.visible(t,ctx.viewer,logical)).map(t=>({planningAvailable:policy.visible(t,ctx.viewer,logical),planningReason:policy.visible(t,ctx.viewer,logical)?'':'Задание ограничено другой кампанией. Измените доступ в World Config или выберите нужную кампанию.',id:t.id,title:t.title||t.name||t.id,summary:String(t.summary||t.subtitle||'').slice(0,300),image:/^https?:\/\//.test(t.image||'')?t.image:'',status:t.status||'open',...metadata334(t)})),sessions:sessions.filter(s=>management||canView(ctx,s)).map(s=>publicSession334(ctx,s,expired))}));
+    const pollOptions=new Set(trace.unchanged?[]:sessions.filter(taskPoll334).flatMap(s=>pollIds334(ctx,s)));
+    result=trace.unchanged?{ok:true,unchanged:true,revision,serverNow:now}:timed329(trace,'payloadMs',()=>({ok:true,revision,serverNow:Date.now(),dm:ctx.dm,playerId:ctx.actor,players:ctx.players.map(p=>({id:p.id,name:p.displayName||p.name||p.id})),tasks:Object.values(ctx.tasks).filter(t=>ctx.dm||pollOptions.has(t.id)||policy.visible(t,ctx.viewer,logical)).map(t=>({planningAvailable:policy.visible(t,ctx.viewer,logical),planningReason:policy.visible(t,ctx.viewer,logical)?'':'Задание ограничено другой кампанией. Измените доступ в World Config или выберите нужную кампанию.',id:t.id,title:t.title||t.name||t.id,summary:String(t.summary||t.subtitle||'').slice(0,300),image:/^https?:\/\//.test(t.image||'')?t.image:'',status:t.status||'open',...metadata334(t)})),sessions:sessions.filter(s=>management||canView(ctx,s)).map(s=>publicSession334(ctx,s,expired))}));
     if(clock330(a,storage,logical)===clock)return;
    }
    result={ok:false,code:'retry',message:'Встречи изменяются другим участником. Повторите обновление.'};
