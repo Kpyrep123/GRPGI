@@ -2,7 +2,7 @@
 'use strict';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 root.GRPGGamePlanningV316={create(B){
- let data=null,identity='',host=null,overlay=null,tab='missions',selected='',loading=null,busy=false,lastError='',nextId='',selectedPoll='';const drafts=new Map(),approvalDrafts=new Map(),taskDrafts=new Map();
+ let data=null,identity='',host=null,overlay=null,tab='missions',selected='',loading=null,busy=false,lastError='',nextId='',selectedPoll='';const drafts=new Map(),approvalDrafts=new Map(),taskDrafts=new Map(),editingTaskVotes=new Set();
  const name=id=>data?.players.find(p=>p.id===id)?.name||B.players?.().find(p=>p.id===id)?.name||id;
  const pendingKey=id=>'grpg.planning.pending.v316:'+id;
  const localZone=()=>Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC';
@@ -18,7 +18,7 @@ root.GRPGGamePlanningV316={create(B){
   const key=B.identity();if(!key)return;
   if(loading&&loading.key===key&&!force)return loading.promise;
   const previous=loading,job={key,controller:new AbortController()};loading=job;previous?.cancel?.();
-  if(identity!==key){identity=key;data=null;drafts.clear();approvalDrafts.clear();taskDrafts.clear();selected=nextId||'';selectedPoll='';lastError='';}
+  if(identity!==key){identity=key;data=null;drafts.clear();approvalDrafts.clear();taskDrafts.clear();editingTaskVotes.clear();selected=nextId||'';selectedPoll='';lastError='';}
   if(force)lastError='';if(!data)render();
   let timer;
   const deadline=new Promise((resolve,reject)=>{
@@ -29,13 +29,13 @@ root.GRPGGamePlanningV316={create(B){
    const result=await Promise.race([call('state',null,{since:force?'':data?.revision||'',history:tab==='manage'?'1':'',taskPolls:'1'},{signal:job.controller.signal}),deadline]);
    if(loading!==job||B.identity()!==key)return;
    if(!result||(!result.unchanged&&![result.sessions,result.tasks,result.players].every(Array.isArray))||(result.unchanged&&!data))throw Error('Сервер вернул неполные данные встреч. Нажмите «Обновить».');
-   if(!result.unchanged){if(data)for(const prior of data.sessions){if(result.sessions.find(s=>s.id===prior.id)?.version!==prior.version){drafts.delete(prior.id);approvalDrafts.delete(prior.id);taskDrafts.delete(prior.id);}}data=result;if(nextId){selected=nextId;nextId='';}if(!selected)selected=data.sessions.find(s=>!['completed','cancelled'].includes(s.status))?.id||data.sessions[0]?.id||'';}
+   if(!result.unchanged){if(data)for(const prior of data.sessions){if(result.sessions.find(s=>s.id===prior.id)?.version!==prior.version){drafts.delete(prior.id);approvalDrafts.delete(prior.id);taskDrafts.delete(prior.id);editingTaskVotes.delete(prior.id);}}data=result;if(nextId){selected=nextId;nextId='';}if(!selected)selected=data.sessions.find(s=>!['completed','cancelled'].includes(s.status))?.id||data.sessions[0]?.id||'';}
    if(!data.sessions.some(s=>s.id===selected&&s.kind!=='task-poll'))selected=data.sessions.find(s=>s.kind!=='task-poll')?.id||'';if(!data.sessions.some(s=>s.id===selectedPoll&&s.kind==='task-poll'))selectedPoll=data.sessions.find(s=>s.kind==='task-poll')?.id||'';
    if(!data.dm&&tab==='manage')tab='missions';lastError='';render();
   }catch(e){if(loading!==job||B.identity()!==key)return;lastError=e.message;render();}
   finally{clearTimeout(timer);if(loading===job)loading=null;}})();return job.promise;
  }
- async function send(action,body={}){
+ async function send(action,body={},onAccepted){
   if(busy)throw Error('Дождитесь предыдущего действия');const key=B.identity();if(!key)throw Error('Войдите персонажем');busy=true;
   const base={action,...body,logicalCampaign:B.campaign()},fingerprint=JSON.stringify(base);let saved;
   try{saved=JSON.parse(localStorage.getItem(pendingKey(key))||'null');}catch{}
@@ -43,7 +43,7 @@ root.GRPGGamePlanningV316={create(B){
    if(saved&&saved.fingerprint!==fingerprint){const old=await call('mutate',saved.body);if(B.identity()!==key)throw Error('Персонаж изменился');localStorage.removeItem(pendingKey(key));await refresh(true);saved=null;}
    const request=saved?.body||{...base,operation:crypto.randomUUID()};
    localStorage.setItem(pendingKey(key),JSON.stringify({fingerprint,body:request}));
-   const result=await call('mutate',request);localStorage.removeItem(pendingKey(key));if(B.identity()!==key)throw Error('Персонаж изменился');lastError='';await refresh(true);return result;
+   const result=await call('mutate',request);localStorage.removeItem(pendingKey(key));if(B.identity()!==key)throw Error('Персонаж изменился');lastError='';onAccepted?.();await refresh(true);return result;
   }catch(e){if(e.code)localStorage.removeItem(pendingKey(key));lastError=e.message;throw e;}finally{busy=false;}
  }
  function selector(){return `<label class="gp-field">Игровая встреча<select data-session>${data.sessions.filter(s=>s.kind!=='task-poll').map(s=>`<option value="${esc(s.id)}" ${s.id===selected?'selected':''}>${esc(s.title)} · ${s.number} · ${esc(label(s))}</option>`).join('')}</select></label>`;}
@@ -61,8 +61,10 @@ root.GRPGGamePlanningV316={create(B){
  function pollClosed334(p){return p.status!=='poll'||!!(p.voteUntil&&Date.parse(p.voteUntil)<=Math.max(data.serverNow||0,Date.now()));}
  function voteCount334(n){const tens=n%100,unit=n%10;return n+' '+(tens>=11&&tens<=14?'голосов':unit===1?'голос':unit>=2&&unit<=4?'голоса':'голосов');}
  function taskPollView334(){
-  const polls=data.sessions.filter(s=>s.kind==='task-poll'),p=taskPoll(),canVote=p?.canVote&&!pollClosed334(p),choices=p?(taskDrafts.get(p.id)||p.myTaskIds||[p.myTaskId].filter(Boolean)):[];
-  return `<div class="gp-task-polls-v334">${data.dm?'<button class="primary" data-create-task-poll>Открыть голосование за задание</button>':''}${polls.length?`<label class="gp-field">Голосование<select data-task-poll>${polls.map(s=>`<option value="${esc(s.id)}" ${s.id===selectedPoll?'selected':''}>${esc(s.title)}${pollClosed334(s)?' · завершено':''}</option>`).join('')}</select></label>`:'<p>ДМ ещё не открыл голосование за следующее задание.</p>'}${p?`<article class="gp-card gp-task-poll-v334"><h3>${esc(p.title)}</h3><small>${pollClosed334(p)?'Голосование завершено':'Голосование открыто'}</small><p>Можно выбрать несколько кампаний. Итоги и выбор других игроков видит только ДМ.</p>${p.voteUntil?`<small>Ответить до ${esc(date(p.voteUntil))}</small>`:''}${!data.dm?`<label class="gp-field">Ваш выбор<select multiple data-task-choices ${!canVote?'disabled':''}>${p.taskIds.map(id=>task(id)).filter(Boolean).map(t=>`<option value="${esc(t.id)}" ${choices.includes(t.id)?'selected':''} ${t.status==='completed'?'disabled':''}>${esc(t.title)}</option>`).join('')}</select></label><div class="gp-actions"><button class="primary" data-save-task-votes ${!canVote?'disabled':''}>Сохранить выбор</button><button class="secondary" data-withdraw-task-votes ${!canVote?'disabled':''}>Отозвать голоса</button></div><small>${choices.length?'Выбрано: '+choices.length:'Нет выбранных кампаний'}. Голосование не записывает на игру.</small>`:''}<div class="gp-task-options-v334">${p.taskIds.map(id=>{const t=task(id);if(!t)return '';const result=data.dm?(p.taskResults||[]).find(r=>r.taskId===id):null;return `<div class="gp-task-option-v334"><div class="gp-task-copy-v336"><strong>${esc(t.title)}</strong>${root.GRPGTaskMetaV334?.badges(t)||''}${result?`<b>${voteCount334(result.count)}</b><small data-task-voters>${esc(result.players?.map(name).join(', ')||'Пока никто не голосовал')}</small>`:''}</div><button class="secondary" data-task="${esc(t.id)}" aria-label="Описание: ${esc(t.title)}">Описание</button>${data.dm?`<button class="secondary" data-create="${esc(t.id)}" ${t.planningAvailable===false||t.status==='completed'?'disabled':''}>Предложить даты</button>`:''}</div>`;}).join('')}</div>${!canVote&&!data.dm?'<p>Голосование закрыто или недоступно для этого профиля.</p>':''}${data.dm&&p.status!=='closed'?'<button class="secondary" data-close-task-poll>Завершить голосование</button>':''}</article>`:''}</div>`;
+  const polls=data.sessions.filter(s=>s.kind==='task-poll'),p=taskPoll(),canVote=p?.canVote&&!pollClosed334(p),saved=p?(p.myTaskIds||[p.myTaskId].filter(Boolean)):[],choices=p?(taskDrafts.get(p.id)||saved):[];
+  const showBallot=canVote&&(!saved.length||editingTaskVotes.has(p.id));
+  const confirmation=saved.length&&!showBallot?`<div class="gp-notice" role="status" data-task-vote-confirmation><strong>Голос учтён</strong><p>Вы проголосовали:</p><ul>${saved.map(id=>`<li>${esc(task(id)?.title||id)}</li>`).join('')}</ul></div>${canVote?'<button class="secondary" data-edit-task-votes>Изменить голос</button>':''}`:'';
+  return `<div class="gp-task-polls-v334">${data.dm?'<button class="primary" data-create-task-poll>Открыть голосование за задание</button>':''}${polls.length?`<label class="gp-field">Голосование<select data-task-poll>${polls.map(s=>`<option value="${esc(s.id)}" ${s.id===selectedPoll?'selected':''}>${esc(s.title)}${pollClosed334(s)?' · завершено':''}</option>`).join('')}</select></label>`:'<p>ДМ ещё не открыл голосование за следующее задание.</p>'}${p?`<article class="gp-card gp-task-poll-v334"><h3>${esc(p.title)}</h3><small>${pollClosed334(p)?'Голосование завершено':'Голосование открыто'}</small><p>Можно выбрать несколько кампаний. Итоги и выбор других игроков видит только ДМ.</p>${p.voteUntil?`<small>Ответить до ${esc(date(p.voteUntil))}</small>`:''}${!data.dm?confirmation:''}${!data.dm&&showBallot?`<label class="gp-field">Ваш выбор<select multiple data-task-choices ${!canVote?'disabled':''}>${p.taskIds.map(id=>task(id)).filter(Boolean).map(t=>`<option value="${esc(t.id)}" ${choices.includes(t.id)?'selected':''} ${t.status==='completed'?'disabled':''}>${esc(t.title)}</option>`).join('')}</select></label><div class="gp-actions"><button class="primary" data-save-task-votes ${!canVote?'disabled':''}>Сохранить выбор</button><button class="secondary" data-withdraw-task-votes ${!canVote?'disabled':''}>Отозвать голоса</button></div><small>${choices.length?'Выбрано: '+choices.length:'Нет выбранных кампаний'}. Голосование не записывает на игру.</small>`:''}<div class="gp-task-options-v334">${p.taskIds.map(id=>{const t=task(id);if(!t)return '';const result=data.dm?(p.taskResults||[]).find(r=>r.taskId===id):null;return `<div class="gp-task-option-v334"><div class="gp-task-copy-v336"><strong>${esc(t.title)}</strong>${root.GRPGTaskMetaV334?.badges(t)||''}${result?`<b>${voteCount334(result.count)}</b><small data-task-voters>${esc(result.players?.map(name).join(', ')||'Пока никто не голосовал')}</small>`:''}</div><button class="secondary" data-task="${esc(t.id)}" aria-label="Описание: ${esc(t.title)}">Описание</button>${data.dm?`<button class="secondary" data-create="${esc(t.id)}" ${t.planningAvailable===false||t.status==='completed'?'disabled':''}>Предложить даты</button>`:''}</div>`;}).join('')}</div>${!canVote&&!data.dm?'<p>Голосование закрыто или недоступно для этого профиля.</p>':''}${data.dm&&p.status!=='closed'?'<button class="secondary" data-close-task-poll>Завершить голосование</button>':''}</article>`:''}</div>`;
  }
  function management334(){return `<div class="gp-management-v334"><h3>Встречи и голосования</h3><p>Удаление убирает запись, её голоса и состав. Задание и прогресс персонажей сохраняются.</p>${data.sessions.map(s=>`<div class="gp-manage-row-v334"><div><strong>${esc(s.title)}</strong><small>${s.kind==='task-poll'?'Выбор задания · '+(pollClosed334(s)?'завершено':'открыто'):esc(label(s))}${s.start?' · '+esc(date(s.start)):''}</small></div><button class="secondary" data-delete-session="${esc(s.id)}">Удалить</button></div>`).join('')||'<p>Записей нет.</p>'}</div>`;}
  async function actPoll334(action,extra={}){const p=taskPoll();if(!p)return;try{await send(action,{sessionId:p.id,version:p.version,editVersion:p.editVersion,...extra});}catch(error){const status=host?.querySelector('[data-gp-status]');if(status)status.textContent=error.message;}}
@@ -83,10 +85,21 @@ root.GRPGGamePlanningV316={create(B){
  function bind(){
   host.querySelector('[data-create-task-poll]')?.addEventListener('click',createTaskPoll334);
   host.querySelector('[data-task-poll]')?.addEventListener('change',event=>{selectedPoll=event.target.value;render();});
+  host.querySelector('[data-edit-task-votes]')?.addEventListener('click',()=>{
+   const p=taskPoll();if(!p||busy)return;
+   editingTaskVotes.add(p.id);render();
+   host.querySelector('[data-save-task-votes]')?.focus();
+  });
   const taskChoices=host.querySelector('[data-task-choices]');
   taskChoices?.addEventListener('change',()=>{const p=taskPoll();if(p)taskDrafts.set(p.id,Array.from(taskChoices.options).filter(o=>o.selected).map(o=>o.value));});
   const saveChoices=async clear=>{const p=taskPoll();if(!p)return;const current=Array.from(taskChoices?.options||[]).filter(o=>o.selected).map(o=>o.value),ids=clear?[]:current,signature=JSON.stringify(current),key=identity;
-   try{await send('taskVote',{sessionId:p.id,version:p.version,taskIds:ids});if(identity===key&&JSON.stringify(taskDrafts.get(p.id)||current)===signature){taskDrafts.delete(p.id);render();}}catch(error){const status=host?.querySelector('[data-gp-status]');if(status)status.textContent=error.message;}};
+   try{await send('taskVote',{sessionId:p.id,version:p.version,taskIds:ids},()=>{
+    if(identity!==key)return;
+    const live=data?.sessions.find(s=>s.id===p.id&&s.version===p.version);
+    if(live){live.myTaskIds=ids;live.myTaskId=ids[0]||'';}
+    if(JSON.stringify(taskDrafts.get(p.id)||current)===signature){taskDrafts.delete(p.id);editingTaskVotes.delete(p.id);}
+    render();
+   });}catch(error){const status=host?.querySelector('[data-gp-status]');if(status)status.textContent=error.message;}};
   host.querySelector('[data-save-task-votes]')?.addEventListener('click',()=>saveChoices(false));
   host.querySelector('[data-withdraw-task-votes]')?.addEventListener('click',()=>saveChoices(true));
   host.querySelector('[data-close-task-poll]')?.addEventListener('click',()=>{if(confirm('Завершить голосование? Результаты останутся доступны.'))actPoll334('closeTaskPoll');});
