@@ -1349,6 +1349,13 @@
     App.data.organizations = new Map(Object.entries(world.organizations?.ORGANIZATIONS || {}).map(([id, value]) => [id, deep(value)]));
     App.data.combatScenes = Object.values(world.combatScenes?.COMBAT_SCENES || {}).map(scene => deep(scene));
     App.data.chatRows = Array.isArray(chatRows) ? chatRows.map(normalizeChatRow).filter(row => row?.message_id).map(deep) : [];
+    applyCombatSnapshot(combatRuntime);
+    App.ui.lastSnapshotRevision = Number(snapshot?.revision || App.ui.lastSnapshotRevision || 0);
+    App.ui.lastChatStamp = maxUpdatedAt(App.data.chatRows) || App.ui.lastChatStamp;
+    App.ui.lastCombatStamp = combatRuntime?.updated_at || combatRuntime?.client_updated_at || App.ui.lastCombatStamp;
+  }
+
+  function applyCombatSnapshot(combatRuntime) {
     const runtimeCache = App.data.combatRuntimeByScene instanceof Map ? new Map(App.data.combatRuntimeByScene) : new Map();
     App.data.combatRuntime = combatRuntime ? deep(combatRuntime) : null;
     const remoteScene = App.data.combatRuntime?.scene_json || App.data.combatRuntime?.scene || null;
@@ -1362,9 +1369,6 @@
     const activeRuntime = combatRowRuntime(App.data.combatRuntime);
     if (activeSceneId && activeRuntime && Object.keys(activeRuntime).length) runtimeCache.set(activeSceneId, deep(activeRuntime));
     App.data.combatRuntimeByScene = runtimeCache;
-    App.ui.lastSnapshotRevision = Number(snapshot?.revision || App.ui.lastSnapshotRevision || 0);
-    App.ui.lastChatStamp = maxUpdatedAt(App.data.chatRows) || App.ui.lastChatStamp;
-    App.ui.lastCombatStamp = combatRuntime?.updated_at || combatRuntime?.client_updated_at || App.ui.lastCombatStamp;
   }
 
   async function saveCache() {
@@ -4664,7 +4668,7 @@ function drawWebEraSystemMarkerV1050(ctx, p, r, palette, active = false, markerC
     App.ui.selectedCampaignId=campaignId;applyEraThemeV1049(campaign);
     App.session={authTokenV212:auth.token,userId:playerId,role:player.role==='guest'?'guest':auth.dm?'gm':'player',loggedInAt:new Date().toISOString(),campaignId,era:normalizeEraV1049(campaign.era)};
     if(RUNTIME.cloudOnly&&App.rememberLogin)await setRememberLogin(true,{extend:true});
-    await storageSet(KEYS.session,App.session);openBoot('app');App.ui.screen='home';renderCurrentScreen();startRealtimeSync();notify(`Вход выполнен: ${player.displayName||player.id}`,'ok');
+    await storageSet(KEYS.session,App.session);openBoot('app');App.ui.screen='home';renderCurrentScreen();startRealtimeSync();scheduleStartupContext();notify(`Вход выполнен: ${player.displayName||player.id}`,'ok');
   };
 
   const __renderProfileV1052=renderProfile;
@@ -6272,6 +6276,36 @@ function stockFeesV213(fees){if(!fees)return 'Тарифы загрузятся 
   window.addEventListener('pagehide',saveWebNavigationV149);
   window.addEventListener('beforeunload',saveWebNavigationV149);
 
+  function scheduleStartupContext() {
+    const session = App.session;
+    setTimeout(() => {
+      if (App.session === session) loadStartupContext().catch(error => console.warn('startup context failed', error));
+    }, 0);
+  }
+
+  async function loadStartupContext() {
+    const config = App.config;
+    const session = App.session;
+    const chatAtStart = App.data.chatRows;
+    const combatAtStart = App.data.combatRuntime;
+    const stillCurrent = () => App.config === config && App.session === session;
+    await Promise.allSettled([
+      apiPullChat(config, null).then(rows => {
+        if (!stillCurrent() || App.data.chatRows !== chatAtStart) return;
+        App.data.chatRows = rows.map(normalizeChatRow).filter(row => row?.message_id);
+        App.ui.lastChatStamp = maxUpdatedAt(App.data.chatRows) || App.ui.lastChatStamp;
+        renderAffectedScreens({ chat: true });
+      }),
+      apiPullCombatRuntime(config).then(runtime => {
+        if (!stillCurrent() || App.data.combatRuntime !== combatAtStart) return;
+        applyCombatSnapshot(runtime);
+        App.ui.lastCombatStamp = runtime?.updated_at || runtime?.client_updated_at || App.ui.lastCombatStamp;
+        renderAffectedScreens({ combat: true });
+      })
+    ]);
+    if (stillCurrent() && !RUNTIME.cloudOnly) await saveCache();
+  }
+
   async function init() {
     await retireRemovedWebNotificationsV1092();
     bindGlobalEvents();
@@ -6282,7 +6316,10 @@ function stockFeesV213(fees){if(!fees)return 'Тарифы загрузятся 
     if (!App.config) App.config = normalizeConfig({ url: DEFAULTS.url, campaignId: 'main', deviceLabel: 'web-player' });
     if (hasConfig()) {
       try {
-        await pullEverything({ silent: true });
+        const [snapshot, players] = await Promise.all([apiPullSnapshot(App.config, true), apiPullPlayers(App.config)]);
+        if (!snapshot) throw new Error('В облаке нет кампании с таким CAMPAIGN_ID');
+        App.cache.snapshot = snapshot;
+        compileData(snapshot, players, App.data.chatRows, App.data.combatRuntime);
       } catch (error) {
         if (!hasCached) {
           openBoot('login');
@@ -6300,9 +6337,11 @@ function stockFeesV213(fees){if(!fees)return 'Тарифы загрузятся 
         restoreWebNavigationV149();
         renderCurrentScreen();
         startRealtimeSync();
+        scheduleStartupContext();
       } else {
         if (App.session?.userId && String(App.session.role || '').toLowerCase() !== 'guest') { App.session = null; await storageRemove(KEYS.session); }
         openBoot('login');
+
       }
       return;
     }
