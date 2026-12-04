@@ -3804,8 +3804,42 @@
     if(block>0){if(copy.durabilityMax>0){copy.durability--;copy.broken=copy.durability===0;}state.damage-=block;state.shieldBlocked312+=block;(state.shieldBlocks312||=[]).push({unitId:unit.id,instanceId:copy.id,itemId:item.id,amount:block});}
   }
 
+  // Distances depend only on the footprint and position. Keep HP, modifiers,
+  // inventory and all other Lua-visible values live for each execution.
+  function luaDistanceEntry(cache, token) {
+    const geometry = [token.x, token.y, token.w, token.h, token.unitSize, token.footprintV184];
+    const existing = cache.get(token);
+    if (existing && geometry.every((value, index) => value === existing.geometry[index])) return existing;
+    const entry = { geometry, pairs: new WeakMap() };
+    cache.set(token, entry);
+    return entry;
+  }
+
+  function populateLuaDistances(rows, tokens, scene) {
+    const cache = operation194 && window.GRPGUnitSizeV184.distance ? (operation194.luaDistances ??= new WeakMap()) : null;
+    const entries = cache ? tokens.map(token => luaDistanceEntry(cache, token)) : [];
+    for (let i = 0; i < rows.length; i++) {
+      const a = rows[i];
+      a.distances[a.id] = 0;
+      for (let j = i + 1; j < rows.length; j++) {
+        const b = rows[j];
+        const from = entries[i], to = entries[j];
+        let distance = from && to ? from.pairs.get(to) : undefined;
+        if (distance === undefined) {
+          distance = window.GRPGUnitSizeV184.distance?.(tokens[i], tokens[j]) ?? hexDistancePoints109(scene, a, b);
+          if (from && to) {
+            from.pairs.set(to, distance);
+            to.pairs.set(from, distance);
+          }
+        }
+        a.distances[b.id] = distance;
+        b.distances[a.id] = distance;
+      }
+    }
+  }
+
   function luaUnitRows119(runtime,scene){
-    const rows=list(runtime?.tokens).map(token=>{
+    const rows=timedSync331('luaUnitStateMs', () => list(runtime?.tokens).map(token=>{
       const entity=entityForToken(token)||{},computed=window.GRPGStatsV113?.compute?.(entity,{kind:token.npcId?'npc':'player',inCombat:true,temporaryModifiers:timedStatModifiers122(token)})||{},defense= incomingDefense119(token,'light'),stats={...(computed.abilities||{}),...(computed.values||{}),hpCurrent:num(token.hpCurrent),hpMax:num(token.hpMax),max_hp:num(token.hpMax),armorClass:defense.defenseBonus,armor_class:defense.defenseBonus,baseArmorClass:defense.baseArmorClass,shieldArmorClass:defense.shieldArmorClass,absorption:defense.damageReduction,baseAbsorption:defense.baseAbsorption,armorAbsorption:defense.armorAbsorption,shieldAbsorption:defense.shieldAbsorption,coverAbsorption:defense.coverAbsorption,initiative_bonus:initiativeBonus195(token),defense:defense.damageReduction};
       const inventory=list(tokenInventoryOwner120(token).rows).map(entry=>{const item=equipmentItem105(entry?.itemId)||{},state=itemRuntimeStateV138(token,item,item.id);return{id:String(entry?.itemId||''),instanceId:String(state.id||''),itemId:String(entry?.itemId||''),name:String(item.name||entry?.itemId||''),type:String(item.type||'gear'),qty:Math.max(0,Math.trunc(num(entry?.qty,0))),tags:list(item.tags).map(String),durability:state.durability,durabilityMax:state.durabilityMax,broken:state.broken,charges:state.charges,chargesMax:state.chargesMax};}).filter(row=>row.id&&row.qty>0);
       const equipped=equippedEntriesV138(token).map(({slot,item})=>{const state=itemRuntimeStateV138(token,item,slot),magazine=String(item.type)==='weapon'?magazineState118(token,item):{loaded:0,size:0,ammoTypeId:''};const calculated=(!equipmentBaseline311&&window.GRPGEquipmentStatsV311.get(token,slot))||window.GRPGEquipmentStatsV311.native(equipmentPlan311(token,slot,item));return{shieldBlock:Math.max(0,num(item.shieldBlock)),baseStats:calculated.baseStats,effectiveStats:calculated.effectiveStats,aberrations:calculated.aberrations,appliedAberrations:calculated.appliedAberrations,attachments:calculated.attachments,modifiers:clone(list(item.modifiers)),id:String(item.id),instanceId:String(state.id||''),rarity:String(state.rarity||item.rarity||''),itemId:String(item.id),name:String(item.name||item.id),type:String(item.type||'gear'),slot:String(slot),tags:list(item.tags).map(String),ammo:magazine.loaded,magazineSize:magazine.size,ammoTypeId:magazine.ammoTypeId,durability:state.durability,durabilityMax:state.durabilityMax,broken:state.broken,charges:state.charges,chargesMax:state.chargesMax};});
@@ -3814,18 +3848,8 @@
       const movement=movementState198(token,scene),movementTotal=movement.budget,movementSpent=Math.max(0,num(token.movedThisTurn));
       stats.movement=movement.speed;if(movement.carries)stats.carryCapacity=movement.capacity;
       return {combat312:clone(Runtime312.state(token)),ownTurn312:num(token.ownTurnV199),detections312:sensorSnapshot312(token),droneActions225:droneActions225(token),droneActionsMax225:Math.max(0,num(token.droneActions)),droneShareVision225:droneShareVision225(token),resources204:resources204(token),modifierData204:clone(list(token.timedModifiersV122)),operatorId204:String(token.operatorTokenIdV129||''),reactionDebt204:num(token.reactionDebt204),withdrawn204:withdrawn194(token),injuryPoints:Trauma195.ensure(token).injuryPoints,injuryDegree:injurySeverity129(token),checkPenalty:checkPenalty199(token),checkDisadvantage:injuryDisadvantage129(token),heavyWeaponRestricted:heavyBlocked195(token),id:String(token.id),name:String(token.name||token.id),kind:token.playerId?'player':token.npcId?'npc':'unit',teamId:String(token.teamId||token.factionId||(token.playerId?'players':token.npcId?'npcs':token.type||'units')),hpCurrent:num(token.hpCurrent),hpMax:num(token.hpMax),x:centerOf(token).x,y:centerOf(token).y,stats,abilities:unique(entity.skills),trained,items:itemIds,inventory,equipped,modifiers:list(token.timedModifiersV122).map(row=>String(row.id)),reactionEligible204:num(token.hpCurrent)>0&&!reactionBlocked195(token)&&!withdrawn194(token)&&!conditionStateV138(token).stunned&&!conditionStateV138(token).unconscious&&!conditionStateV138(token).dying&&!isControlledDevice200(token),actionAvailable:!actionSpent191(token)&&canCombatAct129(token),reactionAvailable:reactionAvailable195(token),movementSpent,movementRemaining:Math.max(0,movementTotal-movementSpent),conditions:{...clone(conditionStateV138(token))},movementMode:String(token.movementModeV138||'ground'),distances:{}};
-    });
-    const tokens=list(runtime?.tokens);
-    for(let i=0;i<rows.length;i++){
-      const a=rows[i];
-      a.distances[a.id]=0;
-      for(let j=i+1;j<rows.length;j++){
-        const b=rows[j];
-        const distance=window.GRPGUnitSizeV184.distance?.(tokens[i],tokens[j])??hexDistancePoints109(scene,a,b);
-        a.distances[b.id]=distance;
-        b.distances[a.id]=distance;
-      }
-    }
+    }));
+    timedSync331('luaDistancesMs', () => populateLuaDistances(rows, list(runtime?.tokens), scene));
     return rows;
   }
   function luaInput119(...args){return timedSync331('snapshotMs',()=>luaInputBase331(...args));}
