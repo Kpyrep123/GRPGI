@@ -71,12 +71,26 @@ try{
    });
   } finally {size.distance=original;}
  })()`);
+ // The operation may contain multiple hooks observing changed modifiers.
+ run(`(() => {
+  const stats=window.GRPGStatsV113, cache={values:new Map(),hits:0,misses:0};
+  const entity={id:'cache-test',abilityBase:{dexterity:2}};
+  const options={kind:'player',inCombat:true,temporaryModifiers:[]};
+  const baseline=JSON.stringify(stats.compute(entity,options));
+  stats.withCombatProjectionCache(cache,()=>{
+   if(JSON.stringify(stats.compute(entity,options))!==baseline)throw Error('Cached stats differ');
+   stats.compute(entity,options);
+   options.temporaryModifiers.push({target:'armor_class',op:'add',value:4});
+   if(stats.compute(entity,options).values.armorClass!==JSON.parse(baseline).values.armorClass+4)throw Error('Modifier change was ignored');
+  });
+  if(cache.hits!==1||cache.misses!==2)throw Error('Unexpected statistics cache reuse');
+ })()`);
  const rt=()=>run('Combat.getRuntime()');
  await drive(run('Combat.nextTurn()'));
  assert.equal(rt().turnIndex,1);assert.equal(rt().tokens[1].hpCurrent,9);
  assert.equal(rt().tokens[0].luaState204['skill:turn'].ends,1);assert.equal(rt().tokens[1].luaState204['skill:turn'].starts,1);
  assert.equal(rt().tokens[0].luaState204['skill:reaction'].used,1);
- assert.equal(timings.length,1);assert(timings[0].luaCalls>0);assert(timings[0].OnTurnEndMs>=0);assert(timings[0].OnTurnStartMs>=0);assert(timings[0].checkpointMs>=0);
+ assert.equal(timings.length,1);assert(timings[0].luaCalls>0);assert(timings[0].luaStatCacheHits>0);assert(timings[0].OnTurnEndMs>=0);assert(timings[0].OnTurnStartMs>=0);assert(timings[0].checkpointMs>=0);
  assert(Number.isFinite(timings[0].modalWaitMs));assert.equal(timings[0].failed,false);
  await drive(run('Combat.nextTurn()'));
  assert.equal(rt().turnIndex,0);assert.equal(rt().round,2);assert.equal(timings.length,2);

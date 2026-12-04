@@ -279,7 +279,41 @@
     };
   }
 
-  function compute(entity={}, options={}) {
+  let combatProjectionCache = null;
+
+  // Enable only for a synchronous Lua projection. Other callers can freely
+  // mutate their results, and no cache remains installed across an await.
+  function withCombatProjectionCache(cache, project) {
+    const previous = combatProjectionCache;
+    combatProjectionCache = cache;
+    try {
+      return project();
+    } finally {
+      combatProjectionCache = previous;
+    }
+  }
+
+  function compute(entity = {}, options = {}) {
+    const cache = combatProjectionCache;
+    if (!cache) return computeUncached(entity, options);
+    const slots = entity.equipmentSlots || {};
+    const itemIds = [slots.primaryWeapon, slots.secondaryWeapon, slots.armor, slots.backpack,
+      ...arr(entity.implantSlots?.length ? entity.implantSlots : entity.installedImplantIds)];
+    const items = itemIds.map(id => id ? (EQUIPMENT?.[id] || Data?.getItem?.(id) || null) : null);
+    const key = JSON.stringify([entity, options, items, arr(entity.skills).map(skillById),
+      originById('social', entity.socialOriginId), originById('geo', entity.geographicOriginId)]);
+    if (cache.values.has(key)) {
+      cache.hits++;
+      return cache.values.get(key);
+    }
+    cache.misses++;
+    const result = computeUncached(entity, options);
+    if (cache.values.size >= 256) cache.values.delete(cache.values.keys().next().value);
+    cache.values.set(key, result);
+    return result;
+  }
+
+  function computeUncached(entity={}, options={}) {
     const kind = options.kind || (entity.npcId || entity.npcKind ? 'npc':'player');
     const base = normalizeBaseConfig(entity,kind);
     const mods = sourceModifiersForEntity(entity,options);
@@ -464,7 +498,7 @@
   window.GRPGInventoryV113={layout,weight,canAdd,slotAccepts,setSlot,postChangeValid,item:inventoryItem};
   window.GRPGInventoryV1067={...(window.GRPGInventoryV1067||{}),canAddItem:canAdd,buildLayout:layout,weight};
 
-  window.GRPGStatsV113={equipmentModifierMatches311:(mod,context)=>{const normalized=normalizeModifier(mod);return normalized?scopeMatches(normalized,context):false;},VERSION,PRIMARY,PRIMARY_LABELS,TARGETS,OPS,SCOPES,normalizeModifier,normalizeModifiers,compute,computePlayer:(u,o={})=>compute(u,{...o,kind:'player'}),computeNpc:(u,o={})=>compute(u,{...o,kind:'npc'}),normalizeNpc,weaponAttack,breakdownText,sourceModifiersForEntity};
+  window.GRPGStatsV113={equipmentModifierMatches311:(mod,context)=>{const normalized=normalizeModifier(mod);return normalized?scopeMatches(normalized,context):false;},VERSION,PRIMARY,PRIMARY_LABELS,TARGETS,OPS,SCOPES,normalizeModifier,normalizeModifiers,compute,withCombatProjectionCache,computePlayer:(u,o={})=>compute(u,{...o,kind:'player'}),computeNpc:(u,o={})=>compute(u,{...o,kind:'npc'}),normalizeNpc,weaponAttack,breakdownText,sourceModifiersForEntity};
 
   /* Universal modifier editor */
   function targetOptions(selected=''){return `<option value="" ${!selected?'selected':''}>— выберите показатель —</option>`+TARGETS.map(([v,l])=>`<option value="${v}" ${v===selected?'selected':''}>${safe(l)}</option>`).join('');}
