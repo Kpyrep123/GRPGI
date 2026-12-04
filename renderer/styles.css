@@ -3017,3 +3017,5 @@ html[data-graphics-mode="lite"] #galaxy {
   font: bold 10px/1.2 system-ui, sans-serif;
   pointer-events: none;
 }
+
+.selector-option[hidden], [data-selector-empty][hidden] { display: none !important; }

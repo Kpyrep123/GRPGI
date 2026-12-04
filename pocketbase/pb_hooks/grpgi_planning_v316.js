@@ -84,9 +84,11 @@ function change(ctx,b){const {a,storage,logical,actor}=ctx,now=Date.now();let s;
  if(b.action==='createTaskPoll'){
   dmOnly(ctx);if(!Array.isArray(b.taskIds)||b.taskIds.length<2||b.taskIds.length>12)problem('Выберите от 2 до 12 заданий');
   const taskIds=Array.from(new Set(b.taskIds.map(String)));if(taskIds.length!==b.taskIds.length)problem('Варианты не должны повторяться');
+  const maxVotes=b.maxVotes==null?taskIds.length:b.maxVotes;
+  if(!Number.isInteger(maxVotes)||maxVotes<1||maxVotes>taskIds.length)problem('Укажите лимит от 1 до числа вариантов');
   for(const id of taskIds){if(requireTask(ctx,id).status==='completed')problem('Завершённое задание нельзя предложить');}
   const voteUntil=b.voteUntil?epoch(b.voteUntil,'срок голосования'):'';if(voteUntil&&Date.parse(voteUntil)<=now)problem('Срок голосования должен быть в будущем');
-  s={id:'taskpoll_'+$security.randomString(20),storage,logical,kind:'task-poll',taskId:'',taskIds,title:String(b.title||'Следующее задание').trim().slice(0,120)||'Следующее задание',status:'poll',version:1,editVersion:1,options:[],capacity:0,invited:[],continuation:false,parentId:'',series:'',number:1,voteUntil,confirmUntil:'',start:'',zone:'UTC',history:[],created:now};save(a,s);return s;
+  s={id:'taskpoll_'+$security.randomString(20),storage,logical,kind:'task-poll',taskId:'',taskIds,maxVotes,title:String(b.title||'Следующее задание').trim().slice(0,120)||'Следующее задание',status:'poll',version:1,editVersion:1,options:[],capacity:0,invited:[],continuation:false,parentId:'',series:'',number:1,voteUntil,confirmUntil:'',start:'',zone:'UTC',history:[],created:now};save(a,s);return s;
  }
  if(b.action==='create'){
   dmOnly(ctx);ctx.taskId=String(b.taskId||'');const task=requireTask(ctx,ctx.taskId);if(task.status==='completed')problem('Задание завершено');
@@ -112,6 +114,7 @@ function change(ctx,b){const {a,storage,logical,actor}=ctx,now=Date.now();let s;
   const raw=Object.hasOwn(b,'taskIds')?b.taskIds:(b.taskId?[String(b.taskId)]:[]);
   if(!Array.isArray(raw)||raw.length>12||raw.some(id=>typeof id!=='string'))problem('Некорректные варианты');
   const ids=Array.from(new Set(raw)),allowed=pollIds334(ctx,s);
+  if(ids.length>(s.maxVotes??s.taskIds.length))problem('Превышен лимит голосов: '+s.maxVotes);
   if(ids.some(id=>!allowed.includes(id)))problem('Вариант недоступен','forbidden');
   if(ids.some(id=>ctx.tasks[id].status==='completed'))problem('Задание уже завершено');
   q(a,'INSERT INTO grpgi_planning_votes_v316 VALUES({:id},{:actor},0,1,{:dates},{:version}) ON CONFLICT(session,player) DO UPDATE SET interested=0,answered=1,dates=excluded.dates,version=excluded.version',{id:s.id,actor,dates:JSON.stringify(ids),version:s.version}).execute();touch(a,s);return s;
@@ -180,7 +183,7 @@ function publicSession334(ctx,s,expired){
  if(taskPoll334(s)){
   const ids=pollIds334(ctx,s),valid=allVotes.flatMap(v=>Array.from(new Set(JSON.parse(v.dates))).filter(id=>ctx.tasks[id]?.status!=='completed'&&pollIds334(ctx,s,eligible.get(v.player)).includes(id)).map(taskId=>({player:v.player,taskId})));
   const own=valid.filter(v=>v.player===ctx.actor&&ids.includes(v.taskId)).map(v=>v.taskId);
-  return {...s,taskIds:ids,...(ctx.dm?{taskResults:ids.map(id=>{const players=valid.filter(v=>v.taskId===id).map(v=>v.player);return {taskId:id,count:players.length,players};})}:{}),myTaskIds:own,myTaskId:own[0]||'',canVote:!ctx.dm&&eligible.has(ctx.actor)&&s.status==='poll'&&(!s.voteUntil||Date.parse(s.voteUntil)>Date.now())};
+  return {...s,maxVotes:s.maxVotes??s.taskIds.length,taskIds:ids,...(ctx.dm?{taskResults:ids.map(id=>{const players=valid.filter(v=>v.taskId===id).map(v=>v.player);return {taskId:id,count:players.length,players};})}:{}),myTaskIds:own,myTaskId:own[0]||'',canVote:!ctx.dm&&eligible.has(ctx.actor)&&s.status==='poll'&&(!s.voteUntil||Date.parse(s.voteUntil)>Date.now())};
  }
  return {...s,roster:regs(a,s.id).map(r=>expired.has(s.id)&&r.status==='reserved'?{...r,status:'expired'}:r),interest:allVotes.filter(v=>v.interested).map(v=>v.player),availability:s.options.map(o=>({id:o.id,players:allVotes.filter(v=>v.answered&&JSON.parse(v.dates).includes(o.id)).map(v=>v.player)})),myVote:mine?{interested:!!mine.interested,answered:!!mine.answered,dates:JSON.parse(mine.dates)}:{interested:false,answered:false,dates:[]},canVote:!s.continuation||s.invited.includes(ctx.actor)};
 }

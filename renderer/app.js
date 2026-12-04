@@ -3707,7 +3707,7 @@ function bindTypeaheadFields(root) {
       if (input && current && document.activeElement !== input) input.value = current.dataset.label || '';
     };
     const apply = () => {
-      const query = String(input?.value || '').trim().toLowerCase();
+      const query = input?.value || '';
       let visible = 0;
       options.forEach(option => {
         const hay = String(option.dataset.searchText || '').toLowerCase();
@@ -3775,8 +3775,7 @@ function bindFilterableSelectors(root) {
       const query = String(input?.value || '').trim().toLowerCase();
       let visible = 0;
       options.forEach(option => {
-        const haystack = String(option.dataset.searchText || '').toLowerCase();
-        const show = !query || haystack.includes(query);
+        const show = configSearchMatchV1061({name:option.dataset.searchText}, '', query).matched;
         option.hidden = !show;
         if (show) visible += 1;
       });
@@ -5284,16 +5283,19 @@ function configSearchEntriesV1061(value, prefix = '', depth = 0, out = []) {
 }
 
 function configSearchMatchV1061(item, type, query) {
-  const q = String(query || '').trim().toLowerCase();
+  const normalize = value => String(value ?? '').toLowerCase().replace(/ё/g, 'е').replace(/<[^>]*>/g, ' ');
+  const q = normalize(query).trim();
+  const tokens = q.split(/\s+/);
   if (!q) return { matched: true, path: '', value: '', score: 0 };
   const genericValues = new Set(['planet','планета','planets','планеты','system','система','systems','системы','article','статья','articles','статьи','equipment','снаряжение','item','предмет','region','регион','city','город']);
   const entries = configSearchEntriesV1061(item);
+  if (type === 'articles' && item.body) entries.push({path:'body',value:item.body});
   if (type === 'systems') entries.push({ path: 'markerLabel', value: getSystemLabel(item) });
   const canonicalPaths = new Set(['name','title','displayName','shortName','markerLabel','label']);
   const candidates = [];
   for (const entry of entries) {
     const value = String(entry.value || '').trim();
-    if (!value || !value.toLowerCase().includes(q)) continue;
+    if (!value || !tokens.every(token => normalize(value).includes(token))) continue;
     const lastKey = String(entry.path || '').split('.').pop();
     const lowerValue = value.toLowerCase();
     const genericField = ['category','type','mapLabel','locationType'].includes(lastKey);
@@ -5303,7 +5305,8 @@ function configSearchMatchV1061(item, type, query) {
     candidates.push({ ...entry, score });
   }
   candidates.sort((a, b) => a.score - b.score || a.value.length - b.value.length);
-  const best = candidates[0];
+  const haystack = normalize(entries.map(entry => entry.value).join(' '));
+  const best = candidates[0] || (tokens.every(token => haystack.includes(token)) ? {path:'',value:'',score:3} : null);
   return best ? { matched: true, ...best } : { matched: false, path: '', value: '', score: 99 };
 }
 
@@ -5387,8 +5390,8 @@ const Configurator = {
             ${items.length ? items.map(item => {
               const primary = configEntityPrimaryNameV1061(item, this.selectedType);
               const match = configSearchMatchV1061(item, this.selectedType, search);
-              const matchedAttribute = search && match.matched && !['name','title','displayName','shortName','markerLabel','label','id'].includes(match.path)
-                ? `${configSearchFieldLabelV1061(match.path)}: ${match.value}`
+              const matchedAttribute = search && match.matched && match.path && !['name','title','displayName','shortName','markerLabel','label','id'].includes(match.path)
+                ? `${configSearchFieldLabelV1061(match.path)}: ${match.value.slice(0,160)}`
                 : '';
               const secondary = matchedAttribute || (this.selectedType === 'systems'
                 ? [getSystemLabel(item) && getSystemLabel(item) !== item.name ? getSystemLabel(item) : '', item.id].filter(Boolean).join(' · ')
@@ -19473,6 +19476,33 @@ Sync.applyRemoteSnapshot = async function(payload, remoteMeta = {}, options = {}
         if (!editor?.matches('[data-reputation-editor-v50]')) return;
         editor.insertAdjacentHTML('beforeend', renderReputationRowsEditorV50([{ orgId: '', name: '', value: 0, status: '', note: '' }]).match(/<div class="reputation-editor-v50"[^>]*>([\s\S]*)<\/div><button/)?.[1] || '');
         bindReputationRowsEditorV50(root);
+    const tree = root?.querySelector('[data-config-skill-tree]');
+    if (tree && App.currentUser?.role === 'gm') {
+      tree.parentElement.addEventListener('toggle', () => {
+        if (!tree.parentElement.open || tree.dataset.mounted) return;
+        const form = tree.closest('form');
+        const player = this.getSelectedEntity();
+        if (!form || !player || !window.GRPGSkillCatalogV176) return;
+        tree.dataset.mounted = '1';
+        window.GRPGSkillCatalogV176.mount(tree, {
+          key: 'world-config:' + (App.activeCampaignId || 'main') + ':' + player.id,
+          manage: true,
+          user: () => ({ ...player, skills: getCheckedValues(form, 'skillIds') }),
+          skills: () => getVisibleLearnableSkillsV55({ role: 'gm' }),
+          groups: () => window.GRPGSkillAuthoringV185?.groups() || {},
+          source: skill => window.GRPGSkillAuthoringV185?.source(skill, player),
+          status: skill => ({ owned: getCheckedValues(form, 'skillIds').includes(skill.id), available: true }),
+          thumb: skill => renderThumb(skill, { size: 'sm', type: 'skill' }),
+          learn: id => {
+            const checkbox = [...form.querySelectorAll('input[name="skillIds"]')].find(input => input.value === id);
+            if (!checkbox) return;
+            checkbox.checked = !checkbox.checked;
+            checkbox.dispatchEvent(new Event('change', { bubbles: true }));
+          },
+          error: message => Toast.show(message, 'err')
+        });
+      });
+    }
       });
     });
     root.querySelectorAll('[data-remove-rep-row-v50]').forEach(button => {
@@ -19565,7 +19595,7 @@ Sync.applyRemoteSnapshot = async function(payload, remoteMeta = {}, options = {}
       <div class="field"><label>Импланты (name|energyCost|description)</label><textarea class="area inv-editor" name="implants">${esc(typeof implantsAdvancedTextV2 === 'function' ? implantsAdvancedTextV2(user.implants) : implantsText(user.implants))}</textarea></div>
       <div class="field"><label>NPC-связи</label>${renderCheckboxSelector('npcIds', Object.values(NPCS), user.social?.npcIds || [], 'npc', 'Нет NPC')}</div>
       <div class="field"><label>Репутация</label>${renderReputationRowsEditorV50(user.social?.reputation || [])}<div class="small-note">Выдаётся ведущим. Формирует окно «Репутация» в профиле.</div></div>
-      <div class="cols2"><div class="field"><label>Очки улучшения</label><input class="input" type="number" min="0" name="skillPoints" value="${Number(user.skillPoints || 0)}" /></div><div class="field"><label>Навыки персонажа</label>${renderSkillSelectorV50(user.skills || [])}<div class="small-note">Ведущий может выдать любой навык, даже если условия не соблюдены.</div></div></div>
+      <div class="cols2"><div class="field"><label>Очки улучшения</label><input class="input" type="number" min="0" name="skillPoints" value="${Number(user.skillPoints || 0)}" /></div><div class="field"><label>Навыки персонажа</label><details><summary>Дерево навыков</summary><div data-config-skill-tree></div></details><div hidden>${renderSkillSelectorV50(user.skills || [])}<div class="small-note">Ведущий может выдать любой навык, даже если условия не соблюдены.</div></div></div></div>
       <div class="field"><label>Связанные статьи</label>${renderRelatedArticlesEditor(user.relatedArticleIds || [])}</div>
       <button class="primary" type="submit">SAVE_PLAYER</button>
     </form>`;

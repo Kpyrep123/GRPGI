@@ -3,7 +3,7 @@
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
   const controls = 'a[href], button, summary, select, [role="button"], [role="link"], [role="tab"], input[type="checkbox"], input[type="radio"], input[type="submit"]';
   const native = 'canvas, textarea, [contenteditable]:not([contenteditable="false"]), input:not([type]), input:not([type="checkbox"], [type="radio"], [type="submit"], [type="button"], [type="reset"])';
-  let target, cursorClass, trail, frame, last, pending, index = 0;
+  let target, cursorClass, pressed, trail, frame, last, pending, index = 0;
   const particles = [];
 
   function clearTrail() {
@@ -42,8 +42,8 @@
     last = point;
   }
 
-  document.addEventListener('pointermove', event => {
-    if (!fine.matches || event.pointerType !== 'mouse' || event.buttons) {
+  function update(event) {
+    if (!fine.matches || event.pointerType !== 'mouse') {
       reset();
       return;
     }
@@ -52,29 +52,35 @@
       reset();
       return;
     }
-    if (element !== target) {
+    if (element !== target || pressed !== Boolean(event.buttons)) {
+      pressed = Boolean(event.buttons);
       if (cursorClass) target.classList.remove(cursorClass);
       target = element;
       cursorClass = null;
       const style = getComputedStyle(element).cursor;
       const control = element.closest(controls);
-      if (!element.closest(native) && !element.closest(':disabled, [aria-disabled="true"]') &&
+      if (element.closest('[draggable="true"]') || ['grab','grabbing','move'].includes(style)) {
+        cursorClass = pressed ? 'web-cursor-grabbing' : 'web-cursor-grab';
+        target.classList.add(cursorClass);
+      } else if (!element.closest(native) && !element.closest(':disabled, [aria-disabled="true"]') &&
           ['auto', 'default', 'pointer'].includes(style)) {
         cursorClass = control || style === 'pointer' ? 'web-cursor-aim' : 'web-cursor-dot';
         target.classList.add(cursorClass);
       }
     }
-    if (cursorClass !== 'web-cursor-dot' || motion.matches || element.closest('dialog[open]') ||
+    if (pressed || cursorClass !== 'web-cursor-dot' || motion.matches || element.closest('dialog[open]') ||
         typeof Element.prototype.animate !== 'function') {
       if (frame || last) clearTrail();
       return;
     }
     pending = { x: event.clientX, y: event.clientY };
     if (!frame) frame = requestAnimationFrame(draw);
-  }, { passive: true });
+  }
+  for (const type of ['pointermove', 'pointerdown', 'pointerup']) document.addEventListener(type, update, { passive: true });
 
   document.documentElement.addEventListener('pointerleave', reset);
-  document.addEventListener('pointerdown', reset, { passive: true });
+  document.addEventListener('dragend', reset);
+  document.addEventListener('pointercancel', reset);
   document.addEventListener('visibilitychange', reset);
   window.addEventListener('blur', reset);
   fine.addEventListener('change', reset);
