@@ -1,0 +1,28 @@
+@media (any-pointer: fine) and (forced-colors: none) {
+  .web-cursor-dot {
+    cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16'%3E%3Ccircle cx='8' cy='8' r='3' fill='%23ffcf86' stroke='%23171009' stroke-width='1.5'/%3E%3C/svg%3E") 8 8, auto !important;
+  }
+  .web-cursor-aim {
+    cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cg fill='none'%3E%3Cpath d='M12 2v5m0 10v5M2 12h5m10 0h5 M12 9a3 3 0 1 0 0 6 3 3 0 1 0 0-6' stroke='%23171009' stroke-width='3'/%3E%3Cpath d='M12 2v5m0 10v5M2 12h5m10 0h5 M12 9a3 3 0 1 0 0 6 3 3 0 1 0 0-6' stroke='%23ffcf86'/%3E%3C/g%3E%3C/svg%3E") 12 12, pointer !important;
+  }
+}
+.web-cursor-trail {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483647;
+  pointer-events: none;
+  overflow: hidden;
+}
+.web-cursor-trail i {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: #ffcf86;
+  opacity: 0;
+}
+@media (prefers-reduced-motion: reduce), (forced-colors: active) {
+  .web-cursor-trail { display: none; }
+}
