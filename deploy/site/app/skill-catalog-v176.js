@@ -245,7 +245,7 @@
     let state = sessions.get(sessionKey);
     if (!state) {
       state = {
-        mode: "catalog",
+        mode: adapter.manage ? "graph" : "catalog",
         query: "",
         tags: [],
         ability: "",
@@ -352,7 +352,7 @@
               (current.abilityBase || current.abilities || {})[k] || 0,
             ),
             next = value + 1;
-          return `<div><span>${n} <b>${value}</b></span><button type="button" class="secondary" data-sc-upgrade="${k}" ${adapter.readonly?.() || k === "glory" || next > 5 || Number(current.skillPoints || 0) < next ? "disabled" : ""}>${k === "glory" ? "ДМ" : value >= 5 ? "Макс." : `+1 · ${next} ОУ`}</button></div>`;
+          return `<div><span>${n} <b>${value}</b></span><button type="button" class="secondary" data-sc-upgrade="${k}" ${adapter.manage || adapter.readonly?.() || k === "glory" || next > 5 || Number(current.skillPoints || 0) < next ? "disabled" : ""}>${k === "glory" ? "ДМ" : value >= 5 ? "Макс." : `+1 · ${next} ОУ`}</button></div>`;
         })
         .join(
           "",
@@ -476,18 +476,18 @@
             return `<li class="${owned ? "met" : ""}">${req ? `<button type="button" class="ghost" data-sc-select="${esc(id)}">${owned ? "✓ " : ""}${esc(req.name)}</button>` : "Скрытый или отсутствующий навык"}</li>`;
           })
           .join("") || (!abilities(s).length ? "<li>Нет требований.</li>" : "")
-      }</ul>${adapter.readonly?.() ? '<p class="sc-warning176">Режим гостя: изменение профиля недоступно.</p>' : st.gm ? '<p class="sc-warning176">Этот навык выдаётся ДМом.</p>' : Number(current.skillPoints || 0) < Number(s.cost ?? 1) ? '<p class="sc-warning176">Недостаточно очков улучшения.</p>' : ""}<div class="sc-detail-actions176"><strong>${Number(s.cost ?? 1)} очк. улучшения</strong><button class="primary" type="button" data-sc-learn ${!st.available || busy ? "disabled" : ""}>${busy ? "Сохранение…" : st.owned ? "Изучено" : "Изучить"}</button><button class="secondary" type="button" data-sc-mode="graph">Показать связи</button></div>`;
+      }</ul>${adapter.manage ? "" : adapter.readonly?.() ? '<p class="sc-warning176">Режим гостя: изменение профиля недоступно.</p>' : st.gm ? '<p class="sc-warning176">Этот навык выдаётся ДМом.</p>' : Number(current.skillPoints || 0) < Number(s.cost ?? 1) ? '<p class="sc-warning176">Недостаточно очков улучшения.</p>' : ""}<div class="sc-detail-actions176">${adapter.manage ? "" : `<strong>${Number(s.cost ?? 1)} очк. улучшения</strong>`}<button class="primary" type="button" data-sc-learn ${!st.available || busy ? "disabled" : ""}>${busy ? "Сохранение…" : adapter.manage ? (st.owned ? "Убрать навык" : "Выдать навык") : st.owned ? "Изучено" : "Изучить"}</button><button class="secondary" type="button" data-sc-mode="graph">Показать связи</button></div>`;
     }
     function drawGraph(content) {
       const chosen = byId.get(state.selected);
-      if (!chosen) {
+      if (!chosen && !adapter.manage) {
         content.innerHTML =
           '<p class="sc-empty176">Выберите навык в каталоге, чтобы посмотреть его зависимости.</p>';
         return;
       }
-      const items = related(skills, state.selected),
+      const items = adapter.manage ? skills : related(skills, state.selected),
         g = layout(items);
-      content.innerHTML = `<div class="sc-graph-tools176"><span>Связи выбранного навыка · ${items.length}</span><button class="ghost" data-sc-fit type="button">Вся цепочка</button><button class="ghost" data-sc-center type="button">К выбранному</button><button class="ghost" data-sc-zoom="out" type="button" aria-label="Уменьшить">−</button><span>${Math.round(state.zoom * 100)}%</span><button class="ghost" data-sc-zoom="in" type="button" aria-label="Увеличить">+</button><button class="ghost" data-sc-sort-graph type="button">Сбросить вид</button></div>${g.cyclic.length ? '<p class="sc-warning176">Обнаружен цикл требований. ДМ должен исправить связи в World Config.</p>' : ""}<p class="sc-count176">Показана цепочка независимо от фильтров каталога. Перетаскивайте свободное поле; Ctrl + колесо меняет масштаб.</p><div class="sc-viewport176" tabindex="0" aria-label="Полотно зависимостей"><div style="width:${g.width * state.zoom}px;height:${g.height * state.zoom}px"><div class="sc-canvas176" style="width:${g.width}px;height:${g.height}px;transform:scale(${state.zoom})"><svg width="${g.width}" height="${g.height}" aria-hidden="true"><defs><marker id="skill-arrow176" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><polygon points="0,0 10,5 0,10" fill="#bfa476"></polygon></marker></defs>${g.edges
+      content.innerHTML = `<div class="sc-graph-tools176"><span>${adapter.manage ? "Дерево навыков" : "Связи выбранного навыка"} · ${items.length}</span><button class="ghost" data-sc-fit type="button">Вся цепочка</button><button class="ghost" data-sc-center type="button">К выбранному</button><button class="ghost" data-sc-zoom="out" type="button" aria-label="Уменьшить">−</button><span>${Math.round(state.zoom * 100)}%</span><button class="ghost" data-sc-zoom="in" type="button" aria-label="Увеличить">+</button><button class="ghost" data-sc-sort-graph type="button">Сбросить вид</button></div>${g.cyclic.length ? '<p class="sc-warning176">Обнаружен цикл требований. ДМ должен исправить связи в World Config.</p>' : ""}<p class="sc-count176">${adapter.manage ? "Показаны все навыки." : "Показана цепочка независимо от фильтров каталога."} Перетаскивайте свободное поле; Ctrl + колесо меняет масштаб.</p><div class="sc-viewport176" tabindex="0" aria-label="Полотно зависимостей"><div style="width:${g.width * state.zoom}px;height:${g.height * state.zoom}px"><div class="sc-canvas176" style="width:${g.width}px;height:${g.height}px;transform:scale(${state.zoom})"><svg width="${g.width}" height="${g.height}" aria-hidden="true"><defs><marker id="skill-arrow176" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><polygon points="0,0 10,5 0,10" fill="#bfa476"></polygon></marker></defs>${g.edges
         .map((e) => {
           const a = g.positions.get(e.from),
             b = g.positions.get(e.to);

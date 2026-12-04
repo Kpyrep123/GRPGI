@@ -137,9 +137,11 @@ try{
  // A campaign-wide candidate appears in both the ballot and its task details.
  const campaignChoice={id:'campaignChoice',title:'Campaign choice',status:'open',visibility:{playerIds:[],campaignIds:['story']}};
  world.tasks.TASK_LIST.push(campaignChoice);writeTasks();
- const campaignPoll=pick(['choiceA','campaignChoice']);assert(campaignPoll.ok);
+ const campaignPoll=pick(['choiceA','campaignChoice'],{maxVotes:1});assert(campaignPoll.ok);
  const playerCampaignPoll=pollFor('p',campaignPoll.id);
  assert(playerCampaignPoll.taskIds.includes('campaignChoice'));
+ assert.equal(playerCampaignPoll.maxVotes,1);
+ assert.equal(command('p',playerCampaignPoll,'taskVote',{taskIds:['choiceA','campaignChoice']}).ok,false);
  assert(state('p').tasks.some(t=>t.id==='campaignChoice'));
  assert(command('p',playerCampaignPoll,'taskVote',{taskIds:['campaignChoice']}).ok);
  assert(!Object.hasOwn(pollFor('p',campaignPoll.id),'taskResults'));

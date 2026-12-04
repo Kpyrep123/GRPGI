@@ -500,7 +500,7 @@
   }
 
   function normalizeArchiveSearchV1079(value) {
-    return String(value ?? '').replace(/<[^>]*>/g, ' ').replace(/&[a-z#0-9]+;/gi, ' ').replace(/ё/g, 'е').replace(/\s+/g, ' ').trim().toLowerCase();
+    return String(value ?? '').replace(/<[^>]*>/g, ' ').replace(/&[a-z#0-9]+;/gi, ' ').toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ').trim();
   }
 
   function archiveSearchValuesV1079(value, output = [], depth = 0, key = '') {
@@ -533,7 +533,7 @@
     const ordered = Array.from(groups.entries()).sort((a, b) => a[0].localeCompare(b[0], 'ru'));
     return ordered.map(([category, group], groupIndex) => {
       const containsSelected = group.some(item => item.id === entity?.id && item._type === entity?._type);
-      return `<details class="archive-group-v1079" data-archive-group="${esc(category)}" ${options.openGroups ? options.openGroups.has(category) ? 'open' : '' : forceOpen || containsSelected || groupIndex === 0 ? 'open' : ''}>
+      return `<details class="archive-group-v1079" data-archive-group="${esc(category)}" ${(forceOpen || (options.openGroups ? options.openGroups.has(category) : containsSelected || groupIndex === 0)) ? 'open' : ''}>
         <summary><span>${esc(category)}</span><span class="archive-group-count-v1079">${group.length}</span></summary>
         <div class="archive-group-list-v1079">${group.map(item => {
         const unread = item._type === 'article' && !isArchiveArticleRead(item.id);
@@ -2368,7 +2368,7 @@ function drawWebEraSystemMarkerV1050(ctx, p, r, palette, active = false, markerC
       if (App.ui.archiveStatusV1079 === 'favorites' && !favorites.has(key)) return false;
       if (App.ui.archiveStatusV1079 === 'recent' && !recentIndex.has(key)) return false;
       if (!tokens.length) return true;
-      const haystack = normalizeArchiveSearchV1079(archiveSearchValuesV1079(item).join(' '));
+      const haystack = normalizeArchiveSearchV1079([archiveItemLabel(item), archiveCategoryV1079(item, globalScope), ...archiveSearchValuesV1079(item)].join(' '));
       return tokens.every(token => haystack.includes(token));
     });
     rows.sort((a, b) => {
@@ -2555,7 +2555,6 @@ function drawWebEraSystemMarkerV1050(ctx, p, r, palette, active = false, markerC
           ${renderRelatedSectionWebV1100('npc', entity.npcIds, 'Ключевые NPC')}
           ${renderRelatedSectionWebV1100('flora', entity.floraIds, 'Флора')}
           ${renderRelatedSectionWebV1100('fauna', entity.faunaIds, 'Фауна')}
-          ${renderRelatedSectionWebV1100('item', (entity.market || []).map(entry => entry?.itemId), 'Рынок')}
           ${renderRelatedSectionWebV1100('article', entity.relatedArticleIds, 'Связанные статьи')}
         </article>
       `;
@@ -4327,6 +4326,7 @@ function drawWebEraSystemMarkerV1050(ctx, p, r, palette, active = false, markerC
       const archiveSearch = event.target.closest('#archive-search-input');
       if (archiveSearch) {
         App.ui.directArticleIdV1082 = '';
+        App.ui.directRelatedEntityV1100 = null;
         App.ui.archiveQuery = archiveSearch.value || '';
         if (event.isComposing || window.GRPGFocusKeeperV183?.isComposing()) { renderDeferredForCompositionV183 = true; return; }
         renderArchive();
