@@ -4,12 +4,14 @@
   if (window.__grpgSceneEditorV109 || typeof Combat === 'undefined') return;
   window.__grpgSceneEditorV109 = true;
 
+  const diagnostics = window.GRPGCombatDiagnostics;
+  const measureDiagnostic = (name, fn, details) => diagnostics ? diagnostics.measure(name, fn, details) : fn();
   let turnTiming331=null;
   function timedSync331(key,fn){const trace=turnTiming331;if(!trace)return fn();const start=performance.now();try{return fn();}finally{trace[key]=(trace[key]||0)+performance.now()-start;}}
   async function timedTurn331(key,fn){const trace=turnTiming331;if(!trace)return fn();const start=performance.now();try{return await fn();}finally{trace[key]=(trace[key]||0)+performance.now()-start;}}
   async function callLua331(payload){
     const trace=turnTiming331;if(trace){trace.luaCalls++;const mode=payload.mode||'execute';trace.luaModes[mode]=(trace.luaModes[mode]||0)+1;}
-    return timedTurn331('luaMs',()=>window.electronAPI?.runCombatLuaHook?.(payload));
+    return timedTurn331('luaMs',()=>measureDiagnostic('combat.lua',()=>window.electronAPI?.runCombatLuaHook?.(payload),{mode:payload.mode||'execute'}));
   }
   const LOCAL_KEY = 'grpg-scene-editor-local-v2';
   const SAVE_DELAY = 120;
@@ -329,7 +331,7 @@
     const started331=performance.now();
     const before=snapshot194(),record={id:makeId('operation'),label,status:'prepared',stage:'Проверка и ввод',startedAt:new Date().toISOString(),profiles:{},profileSaved:false};
     const op=operation194={record,startProfiles:before.profiles,boundary:before,confirmed:false,applied:false,error:'',allowWrite:false,persistenceFailed:false,lastDurable:null,pendingPayload:null};
-    const trace331=label==='Следующий ход'?{started:started331,snapshotMs:performance.now()-started331,luaCalls:0,luaModes:{},modalWaitMs:0}:null;if(trace331)turnTiming331=trace331;
+    const isTurn331=label==='Следующий ход';const capture331=diagnostics?.active;const trace331=(isTurn331||capture331)?{started:started331,snapshotMs:performance.now()-started331,luaCalls:0,luaModes:{},modalWaitMs:0}:null;if(trace331)turnTiming331=trace331;
     const endStatus=window.GRPGDmProcessStatus?.begin('Бой · '+label);
     clearTimeout(local.saveTimer);local.saveTimer=0;
     try{
@@ -350,7 +352,9 @@
     }finally{
       endStatus?.();
       operation194=null;updateOperation191();if(UI.activeModuleId==='combat')timedSync331('renderMs',()=>Combat.render());
-      if(trace331){trace331.elapsedMs=performance.now()-trace331.started;delete trace331.started;const report=Object.fromEntries(Object.entries(trace331).map(([key,value])=>[key,typeof value==='number'?Math.round(value*100)/100:value]));report.failed=!!op.error||op.persistenceFailed;Debug.log('COMBAT_TURN_TIMING',report);turnTiming331=null;}
+      if(trace331){trace331.elapsedMs=performance.now()-trace331.started;delete trace331.started;const report=Object.fromEntries(Object.entries(trace331).map(([key,value])=>[key,typeof value==='number'?Math.round(value*100)/100:value]));report.failed=!!op.error||op.persistenceFailed;if(isTurn331)Debug.log('COMBAT_TURN_TIMING',report);
+        if(capture331&&diagnostics.active)diagnostics.turn(started331,report,{action:label,units:list(Combat.getRuntime()?.tokens).length});
+        turnTiming331=null;}
       if(navigation194&&!recovery194){const next=navigation194;navigation194=null;queueMicrotask(next);}
     }
   }
@@ -672,18 +676,21 @@
     })().finally(() => { local.loading = null; });
     return local.loading;
   }
-  async function saveStoreNow(revision) {
+  function saveStoreNow(...args) {
+    return measureDiagnostic('combat.sceneSave', () => saveStoreNowDiagnosticBase(...args));
+  }
+  async function saveStoreNowDiagnosticBase(revision) {
     if(operation194&&!operation194.allowWrite)return {ok:true,status:'deferred-operation'};
     if (!local.loaded && !local.store) return { ok: false };
     // Capture an immutable revision before entering the asynchronous writer. Otherwise a
     // later shot can mutate the same object while an earlier JSON write is still pending.
     const capture = () => clone(collectStoreFromRuntime());
     const status = window.GRPGDmProcessStatus;
-    const payload = revision ?? (status ? status.sync('Бой · снимок сцены', capture) : capture());
+    const payload = revision ?? measureDiagnostic('combat.captureScene', () => status ? status.sync('Бой · снимок сцены', capture) : capture());
     const write = async () => {
       const endStatus=window.GRPGDmProcessStatus?.begin('Бой · запись сцены');
       try {
-        if (window.electronAPI?.saveLocalCombatScenes) return await window.electronAPI.saveLocalCombatScenes(payload);
+        if (window.electronAPI?.saveLocalCombatScenes) return await measureDiagnostic('combat.diskWrite', () => window.electronAPI.saveLocalCombatScenes(payload));
         localStorage.setItem(LOCAL_KEY, JSON.stringify(payload));
         return { ok: true, fallback: true };
       } catch (error) {
@@ -2055,7 +2062,10 @@
     }
     return [...edges.values()];
   }
-  function visionOverlayMarkup112(scene,runtime){
+  function visionOverlayMarkup112(...args) {
+    return measureDiagnostic('combat.vision', () => visionOverlayMarkup112DiagnosticBase(...args));
+  }
+  function visionOverlayMarkup112DiagnosticBase(scene,runtime){
     if(scene.fogMode!=='objects')return '';
     const segs=visionBoundarySegments112(scene,runtime);if(!segs.length)return '';
     return `<svg class="scene-vision-boundary-v112" viewBox="0 0 ${scene.width} ${scene.height}" preserveAspectRatio="none" aria-hidden="true">${segs.map(e=>`<line x1="${e.a.x}" y1="${e.a.y}" x2="${e.b.x}" y2="${e.b.y}"/>`).join('')}</svg>`;
@@ -2105,7 +2115,10 @@
   function terrainCostAt122(scene,point){
     return list(scene?.assets).some(asset=>asset?.difficultTerrain&&pointInAssetAlpha110(asset,num(point?.x),num(point?.y),0))?2:1;
   }
-  function findHexPath108(scene,start,end,tokenId='',returnOwner=null){
+  function findHexPath108(...args) {
+    return measureDiagnostic('combat.pathfinding', () => findHexPath108DiagnosticBase(...args));
+  }
+  function findHexPath108DiagnosticBase(scene,start,end,tokenId='',returnOwner=null){
     const s=nearestHexNode108(scene,start),g=nearestHexNode108(scene,end),runtime=Combat.getRuntime(scene.id),moving=list(runtime?.tokens).find(t=>t.id===tokenId);
     const clearance=moving?hexMetrics107().tokenSize*.18:.04;
     if(!returnOwner&&movementBlockedAt(scene,g.x,g.y,tokenId,clearance))return null;
@@ -2841,6 +2854,16 @@
   const scrollSelectorsV137=['.scene-unit-scroll-v105','.scene-palette-grid-v104','.scene-tree-v104','.scene-sound-drawer-v104','.scene-inspector-v104','.battle-order-v226','.battle-weapon-list-v226','.battle-ability-list-v226','.battle-hud-v226','.battle-tools-v226'];
   let renderedSceneV137='';
   Combat.render = function() {
+    return measureDiagnostic('combat.render', () => {
+      const result = renderCombatDiagnosticsBase.call(this);
+      if (this.isDm()) {
+        const root = document.getElementById('combat-content');
+        diagnostics?.mount(root?.querySelector('.battle-top-v226, .scene-center-v104 .scene-session-stack-v193'));
+      }
+      return result;
+    });
+  };
+  function renderCombatDiagnosticsBase() {
     ensureCombatModuleMarkup();
     const root=document.getElementById('combat-content'); if(!root)return;
     const drawerDetails226=[...root.querySelectorAll('.battle-tools-v226>details')].map(node=>node.open);
@@ -3004,7 +3027,10 @@
   }
   function applySceneForm104(form){const scene=Combat.getScene();if(!scene)return;const fd=new FormData(form);scene.name=String(fd.get('name')||scene.name).trim()||'Сцена';scene.category=String(fd.get('category')||'Общее').trim()||'Общее';scene.parentId=String(fd.get('parentId')||'');if(scene.parentId===scene.id||sceneDescendantIds(scene.id).has(scene.parentId))scene.parentId='';scene.width=clamp104(fd.get('width'),8,100);scene.height=clamp104(fd.get('height'),8,100);scene.scalePerHex=1;scene.scaleLabel='гекс';scene.fogMode=['off','cover','objects'].includes(String(fd.get('fogMode')||''))?String(fd.get('fogMode')):'cover';scene.fogEnabled=scene.fogMode!=='off';scene.showInitiativeToPlayers=fd.get('showInitiativeToPlayers')==='on';scene.backgroundColor=String(fd.get('backgroundColor')||scene.backgroundColor);if(!local.store.categories.includes(scene.category))local.store.categories.push(scene.category);sortCombatScenes();queueStoreSave();Combat.render();broadcastScene104();}
 
-  function refreshPreviewDom104(){const scene=Combat.getScene(),layer=document.querySelector('#combat-stage .scene-preview-layer-v104');if(scene&&layer)layer.innerHTML=previewMarkup(scene);broadcastScene104();}
+  function refreshPreviewDom104(...args) {
+    return measureDiagnostic('combat.preview', () => refreshPreviewDom104DiagnosticBase(...args));
+  }
+  function refreshPreviewDom104DiagnosticBase(){const scene=Combat.getScene(),layer=document.querySelector('#combat-stage .scene-preview-layer-v104');if(scene&&layer)layer.innerHTML=previewMarkup(scene);broadcastScene104();}
   function selectedToken104(){const sel=selectedObject104();return sel?.kind==='token'?sel.obj:null;}
   function makeRoutePreview104(point,attack=false,targetId=''){
     const scene=Combat.getScene(),token=selectedToken104();if(!scene||!token)return null;const start=centerOf(token);
@@ -3280,7 +3306,7 @@
   }
   async function combatModal119(options={}){
     if(options.rolls225)await rollEvents225('BeforeRoll',options.rolls225);
-    let value=await combatModalBase225(options);
+    let value=await measureDiagnostic('combat.waitForInput',()=>combatModalBase225(options));
     if(value!==null&&options.rolls225){
       const rolls=options.rolls225.map((roll,index)=>({...roll,value:options.rollValue225?options.rollValue225(value,index):value}));
       await rollEvents225('AfterRoll',rolls,options.rollState225);
@@ -5178,7 +5204,7 @@
     const scene=this.getScene();if(!scene||!this.isDm())return;
     local.store.publishedSceneId191=scene.id;queueStoreSave();this.broadcastPlayerDisplayMirror();audioApi()?.startAmbient?.(scene.id);await saveStoreNow();
   };
-  function broadcastScene104(){if(local.broadcastRaf)return;local.broadcastRaf=requestAnimationFrame(()=>{local.broadcastRaf=0;Combat.broadcastPlayerDisplayMirror?.();});}
+  function broadcastScene104(){if(local.broadcastRaf)return;local.broadcastRaf=requestAnimationFrame(()=>{local.broadcastRaf=0;measureDiagnostic('combat.secondScreen',()=>Combat.broadcastPlayerDisplayMirror?.());});}
 
   async function exportArchive104(){
     const api=audioApi(),audioLibrary=clone(api?.state||{});
