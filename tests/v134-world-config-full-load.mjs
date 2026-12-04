@@ -420,6 +420,26 @@ w.currentForm=hubForm319;await run('Configurator.submit({preventDefault(){},curr
 const hubSaved319=JSON.parse(fs.readFileSync(path.join(scratch,'world.json'),'utf8')).planets.PLANETS.hub_terminal319;assert.equal(hubSaved319.locationType,'hub');assert(hubSaved319.assortmentPolicy.overrides.weapon.enabled);assert(hubSaved319.market.some(r=>r.itemId==='weapon'));
 await run('window.electronAPI.loadWorldData().then(result=>applyWorldData(result.world))');render('planets','hub_terminal319');assert(JSON.parse(w.document.querySelector('[name=assortmentPolicy171]').value).overrides.weapon.enabled);
 render('equipment','weapon');assert(w.document.querySelector('[data-item-destination171=\'["planet","hub_terminal319","",""]\']'),'hub terminal is editable from the equipment card');
+// Opening the tree must work directly from the player form, without interacting with reputation.
+run("Configurator.insertEntity('skills',{id:'modal_test_skill',name:'Modal test skill',cost:999})");
+render('players','gm');
+const skillForm=w.document.getElementById('config-editor-form');
+const skillCheckbox=skillForm.querySelector('input[name="skillIds"][value="modal_test_skill"]');
+assert(skillCheckbox && !skillCheckbox.checked);
+skillForm.querySelector('[data-config-open-skill-tree]').click();
+const skillDialog=w.document.getElementById('config-skill-tree-window');
+assert(skillDialog?.open);
+skillDialog.querySelector("[data-r177-common-toggle]").click();
+(skillDialog.querySelector('[data-r177-node="modal_test_skill"]') || skillDialog.querySelector('[data-common189="modal_test_skill"]')).click();
+skillDialog.querySelector('[data-r177-learn]').click();
+await new Promise(resolve=>setTimeout(resolve,0));
+assert(skillCheckbox.checked,'DM can grant a skill regardless of cost');
+skillDialog.querySelector('[data-r177-learn]').click();
+await new Promise(resolve=>setTimeout(resolve,0));
+assert(!skillCheckbox.checked,'DM can remove a skill from the draft');
+skillDialog.querySelector('header button').click();
+await new Promise(resolve=>setTimeout(resolve,0));
+assert(!w.document.getElementById('config-skill-tree-window'));
 assert.deepEqual(errors,[]);
 await w.happyDOM.abort();fs.rmSync(scratch,{recursive:true,force:true});
 console.log('v134 PASS: all renderer scripts load; real World Config forms/submit/save/reload for drones, turrets, ammo, weapons; zero and negative stats; actual JSON buttons/export/import; toolbar across sections.');

@@ -19476,33 +19476,7 @@ Sync.applyRemoteSnapshot = async function(payload, remoteMeta = {}, options = {}
         if (!editor?.matches('[data-reputation-editor-v50]')) return;
         editor.insertAdjacentHTML('beforeend', renderReputationRowsEditorV50([{ orgId: '', name: '', value: 0, status: '', note: '' }]).match(/<div class="reputation-editor-v50"[^>]*>([\s\S]*)<\/div><button/)?.[1] || '');
         bindReputationRowsEditorV50(root);
-    const tree = root?.querySelector('[data-config-skill-tree]');
-    if (tree && App.currentUser?.role === 'gm') {
-      tree.parentElement.addEventListener('toggle', () => {
-        if (!tree.parentElement.open || tree.dataset.mounted) return;
-        const form = tree.closest('form');
-        const player = this.getSelectedEntity();
-        if (!form || !player || !window.GRPGSkillCatalogV176) return;
-        tree.dataset.mounted = '1';
-        window.GRPGSkillCatalogV176.mount(tree, {
-          key: 'world-config:' + (App.activeCampaignId || 'main') + ':' + player.id,
-          manage: true,
-          user: () => ({ ...player, skills: getCheckedValues(form, 'skillIds') }),
-          skills: () => getVisibleLearnableSkillsV55({ role: 'gm' }),
-          groups: () => window.GRPGSkillAuthoringV185?.groups() || {},
-          source: skill => window.GRPGSkillAuthoringV185?.source(skill, player),
-          status: skill => ({ owned: getCheckedValues(form, 'skillIds').includes(skill.id), available: true }),
-          thumb: skill => renderThumb(skill, { size: 'sm', type: 'skill' }),
-          learn: id => {
-            const checkbox = [...form.querySelectorAll('input[name="skillIds"]')].find(input => input.value === id);
-            if (!checkbox) return;
-            checkbox.checked = !checkbox.checked;
-            checkbox.dispatchEvent(new Event('change', { bubbles: true }));
-          },
-          error: message => Toast.show(message, 'err')
-        });
-      });
-    }
+
       });
     });
     root.querySelectorAll('[data-remove-rep-row-v50]').forEach(button => {
@@ -19595,7 +19569,7 @@ Sync.applyRemoteSnapshot = async function(payload, remoteMeta = {}, options = {}
       <div class="field"><label>Импланты (name|energyCost|description)</label><textarea class="area inv-editor" name="implants">${esc(typeof implantsAdvancedTextV2 === 'function' ? implantsAdvancedTextV2(user.implants) : implantsText(user.implants))}</textarea></div>
       <div class="field"><label>NPC-связи</label>${renderCheckboxSelector('npcIds', Object.values(NPCS), user.social?.npcIds || [], 'npc', 'Нет NPC')}</div>
       <div class="field"><label>Репутация</label>${renderReputationRowsEditorV50(user.social?.reputation || [])}<div class="small-note">Выдаётся ведущим. Формирует окно «Репутация» в профиле.</div></div>
-      <div class="cols2"><div class="field"><label>Очки улучшения</label><input class="input" type="number" min="0" name="skillPoints" value="${Number(user.skillPoints || 0)}" /></div><div class="field"><label>Навыки персонажа</label><details><summary>Дерево навыков</summary><div data-config-skill-tree></div></details><div hidden>${renderSkillSelectorV50(user.skills || [])}<div class="small-note">Ведущий может выдать любой навык, даже если условия не соблюдены.</div></div></div></div>
+      <div class="cols2"><div class="field"><label>Очки улучшения</label><input class="input" type="number" min="0" name="skillPoints" value="${Number(user.skillPoints || 0)}" /></div><div class="field"><label>Навыки персонажа</label><button type="button" class="secondary" data-config-open-skill-tree>Открыть дерево навыков</button><div hidden>${renderSkillSelectorV50(user.skills || [])}<div class="small-note">Ведущий может выдать любой навык, даже если условия не соблюдены.</div></div></div></div>
       <div class="field"><label>Связанные статьи</label>${renderRelatedArticlesEditor(user.relatedArticleIds || [])}</div>
       <button class="primary" type="submit">SAVE_PLAYER</button>
     </form>`;
@@ -19753,11 +19727,58 @@ Sync.applyRemoteSnapshot = async function(payload, remoteMeta = {}, options = {}
     return __configRemapReferencesV50(type, oldId, newId);
   };
 
+  function openConfigSkillTree(button, player) {
+    if (App.currentUser?.role !== 'gm' || !player || !window.GRPGSkillCatalogV176) return;
+    if (document.getElementById('config-skill-tree-window')) return;
+    const owner = App.currentUserId;
+    const campaign = App.activeCampaignId;
+    const dialog = document.createElement('dialog');
+    dialog.id = 'config-skill-tree-window';
+    dialog.className = 'card config-skill-tree-window';
+    dialog.setAttribute('aria-labelledby', 'config-skill-tree-title');
+    dialog.innerHTML = '<header class="row"><h2 id="config-skill-tree-title"></h2><button class="secondary" type="button">Закрыть</button></header><div data-config-skill-tree></div>';
+    dialog.querySelector('h2').textContent = 'Дерево навыков · ' + (player.displayName || player.name || player.id);
+    dialog.querySelector('button').onclick = () => dialog.close();
+    dialog.addEventListener('close', () => {
+      dialog.querySelector('[data-config-skill-tree]')?.__radial177?.dispose();
+      dialog.remove();
+      const opener = button.isConnected ? button : document.querySelector('#config-content [data-config-open-skill-tree]');
+      opener?.focus();
+    }, { once: true });
+    const form = () => App.currentUserId === owner && App.currentUser?.role === 'gm' &&
+      App.activeCampaignId === campaign && Configurator.selectedType === 'players' &&
+      Configurator.selectedId === player.id ? document.getElementById('config-editor-form') : null;
+    const owned = () => form() ? getCheckedValues(form(), 'skillIds') : [];
+    document.body.append(dialog);
+    dialog.showModal();
+    window.GRPGSkillCatalogV176.mount(dialog.querySelector('[data-config-skill-tree]'), {
+      key: 'world-config:' + (campaign || 'main') + ':' + player.id,
+      manage: true,
+      user: () => ({ ...player, skills: owned() }),
+      skills: () => getVisibleLearnableSkillsV55({ role: 'gm' }),
+      groups: () => window.GRPGSkillAuthoringV185?.groups() || {},
+      source: skill => window.GRPGSkillAuthoringV185?.source(skill, player),
+      status: skill => ({ owned: owned().includes(skill.id), available: true }),
+      thumb: skill => renderThumb(skill, { size: 'sm', type: 'skill' }),
+      learn: id => {
+        const current = form();
+        if (!current) throw new Error('Редактор персонажа изменился. Откройте дерево заново.');
+        const checkbox = [...current.querySelectorAll('input[name="skillIds"]')].find(input => input.value === id);
+        if (!checkbox) return;
+        checkbox.checked = !checkbox.checked;
+        checkbox.dispatchEvent(new Event('change', { bubbles: true }));
+      },
+      error: message => Toast.show(message, 'err')
+    });
+  }
+
   const __configRenderV50 = Configurator.render.bind(Configurator);
   Configurator.render = function() {
     const result = __configRenderV50();
     const root = document.getElementById('config-content');
     bindReputationRowsEditorV50(root);
+    const button = root?.querySelector('[data-config-open-skill-tree]');
+    if (button) button.onclick = () => openConfigSkillTree(button, this.getSelectedEntity());
     return result;
   };
 

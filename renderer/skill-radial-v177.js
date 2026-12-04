@@ -63,7 +63,7 @@
     const readStatus = (s) => {
       const r = adapter.status(s),
         structurallyBlocked=graph?.cycles.includes(String(s.id))||graph?.missing.some(e=>e.to===String(s.id)),
-        available = r.available && !structurallyBlocked && !s.originOnly178;
+        available = r.available && (adapter.manage || (!structurallyBlocked && !s.originOnly178));
       return {
         ...r,
         available,
@@ -406,7 +406,7 @@
         (!(s.requiredAbilities || []).some((r) => r.value > 0)
           ? "<li>Нет требований</li>"
           : "")
-      }</ul>${adapter.readonly?.() ? "<p>Режим гостя: изменение профиля недоступно.</p>" : ""}<p class="r185-source-note">${escape(s.isBasic?'Базовый — выдан автоматически':adapter.source?.(s)||s.originSource178?.name||'')}</p>${!st.owned&&!st.available?`<p role="status">${escape((st.reasons||[]).join(' · ')||'Изучение недоступно')}${graph.cycles.includes(String(s.id))?' · Циклическая зависимость':''}${graph.missing.some(e=>e.to===String(s.id))?' · Отсутствует обязательный навык':''}</p>`:''}<footer><strong>${Number(s.cost ?? 1)} ОУ</strong>${st.available&&!adapter.readonly?.()?`<button class="primary" type="button" data-r177-learn ${busy?"disabled":""}>${busy?"Сохранение…":"Изучить"}</button>`:""}</footer></div>`;
+      }</ul>${adapter.readonly?.() ? "<p>Режим гостя: изменение профиля недоступно.</p>" : ""}<p class="r185-source-note">${escape(s.isBasic?'Базовый — выдан автоматически':adapter.source?.(s)||s.originSource178?.name||'')}</p>${!st.owned&&!st.available?`<p role="status">${escape((st.reasons||[]).join(' · ')||'Изучение недоступно')}${graph.cycles.includes(String(s.id))?' · Циклическая зависимость':''}${graph.missing.some(e=>e.to===String(s.id))?' · Отсутствует обязательный навык':''}</p>`:''}<footer>${adapter.manage ? "" : `<strong>${Number(s.cost ?? 1)} ОУ</strong>`}${st.available&&!adapter.readonly?.()?`<button class="primary" type="button" data-r177-learn ${busy?"disabled":""}>${busy?"Сохранение…":adapter.manage?(st.owned?"Убрать навык":"Выдать навык"):"Изучить"}</button>`:""}</footer></div>`;
     }
     async function act(fn) {
       if (busy || adapter.readonly?.()) return;
