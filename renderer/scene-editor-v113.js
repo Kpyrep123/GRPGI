@@ -352,7 +352,11 @@
     }finally{
       endStatus?.();
       operation194=null;updateOperation191();if(UI.activeModuleId==='combat')timedSync331('renderMs',()=>Combat.render());
-      if(trace331){trace331.elapsedMs=performance.now()-trace331.started;delete trace331.started;const report=Object.fromEntries(Object.entries(trace331).map(([key,value])=>[key,typeof value==='number'?Math.round(value*100)/100:value]));report.failed=!!op.error||op.persistenceFailed;if(isTurn331)Debug.log('COMBAT_TURN_TIMING',report);
+      if(trace331){trace331.elapsedMs=performance.now()-trace331.started;delete trace331.started;const report=Object.fromEntries(Object.entries(trace331).map(([key,value])=>[key,typeof value==='number'?Math.round(value*100)/100:value]));report.failed=!!op.error||op.persistenceFailed;if(isTurn331){
+        report.luaStatCacheHits=op.luaStatCache?.hits||0;
+        report.luaStatCacheMisses=op.luaStatCache?.misses||0;
+        Debug.log('COMBAT_TURN_TIMING',report);
+      }
         if(capture331&&diagnostics.active)diagnostics.turn(started331,report,{action:label,units:list(Combat.getRuntime()?.tokens).length});
         turnTiming331=null;}
       if(navigation194&&!recovery194){const next=navigation194;navigation194=null;queueMicrotask(next);}
@@ -892,8 +896,8 @@
     local.lua119.busy=true;
     try{
       const effects={damage:0,effects:[]},previous=list(runtime.tokens).find(token=>String(token.id)===previousId)||null;
-      if(previous&&!options.skipEnd194)await processCriticalTurn229(previous,'end');
-      if(previous&&num(previous.hpCurrent)>0&&!conditionStateV138(previous).unconscious&&!options.skipEnd194){previous.burstStateV122=null;previous.dashUsedV198=false;for(const drone of list(runtime.tokens).filter(row=>isControlledDevice200(row)&&String(row.operatorTokenIdV129)===String(previous.id))){if(drone.droneCommandV129)drone.droneCommandV129.completed=true;drone.burstStateV122=null;}await emit204('OnTurnEnd',previous,{caster:previous,attacker:previous,target:previous,targets:[previous],event:'OnTurnEnd'},effects);await processTimedModifiers122(previous,'end',effects);endOwnTurn199(previous);}
+      if(previous&&!options.skipEnd194)await timedTurn331('turnCriticalMs',()=>processCriticalTurn229(previous,'end'));
+      if(previous&&num(previous.hpCurrent)>0&&!conditionStateV138(previous).unconscious&&!options.skipEnd194){previous.burstStateV122=null;previous.dashUsedV198=false;for(const drone of list(runtime.tokens).filter(row=>isControlledDevice200(row)&&String(row.operatorTokenIdV129)===String(previous.id))){if(drone.droneCommandV129)drone.droneCommandV129.completed=true;drone.burstStateV122=null;}await emit204('OnTurnEnd',previous,{caster:previous,attacker:previous,target:previous,targets:[previous],event:'OnTurnEnd'},effects);await timedTurn331('turnModifiersMs',()=>processTimedModifiers122(previous,'end',effects));endOwnTurn199(previous);}
       this.syncInitiative?.(this.getSceneIdForView?.(),false);
       const chooseAfter=(order,index)=>{
         const living=new Set(list(runtime.initiativeOrder).map(String));
@@ -911,9 +915,9 @@
       while(current&&guard-->0){
         const startOrder=list(runtime.initiativeOrder).map(String),startIndex=Math.max(0,startOrder.indexOf(String(current.id)));
         runtime.pendingTurnStart193='';current.dashUsedV198=false;current.movedThisTurn=0;current.actionUsed=false;current.reactionUsedV119=false;startOwnTurn199(current);current.disengagedV122=false;current.freeDroneCommandUsedV129=false;
-        await processCriticalTurn229(current,'start');
-        await applyDelayedHits256(current);
-        await processTimedModifiers122(current,'start',effects);
+        await timedTurn331('turnCriticalMs',()=>processCriticalTurn229(current,'start'));
+        await timedTurn331('turnDelayedHitsMs',()=>applyDelayedHits256(current));
+        await timedTurn331('turnModifiersMs',()=>processTimedModifiers122(current,'start',effects));
         if(Session193.takesTurn(current)){
           if(num(current.hpCurrent)>0&&!conditionStateV138(current).unconscious)await emit204('OnTurnStart',current,{caster:current,attacker:current,target:current,targets:[current],event:'OnTurnStart'},effects);
           if(Session193.takesTurn(current))break;
@@ -931,7 +935,7 @@
     }catch(error){
       operationFailure194(error);console.error('SCENE_NEXT_TURN_V120_FAILED',error);
       Toast.show(`Ход изменён, но контрольное сохранение не выполнено: ${error?.message||error}`,'err');
-    }finally{local.lua119.busy=false;updateOperation191();if(UI.activeModuleId==='combat')timedSync331('renderMs',()=>Combat.render());}
+    }finally{local.lua119.busy=false;updateOperation191();if(!operation194&&UI.activeModuleId==='combat')timedSync331('renderMs',()=>Combat.render());}
   };
 
   // v1.0.109: preserve token object identity. Legacy ensureCombatRuntime() re-normalized by replacing
@@ -3839,6 +3843,13 @@
   }
 
   function luaUnitRows119(runtime,scene){
+    const withCache = window.GRPGStatsV113?.withCombatProjectionCache;
+    if (!withCache || operation194?.record?.label !== 'Следующий ход') return buildLuaUnitRows(runtime,scene);
+    const cache = operation194.luaStatCache ??= { values: new Map(), hits: 0, misses: 0 };
+    return withCache(cache, () => buildLuaUnitRows(runtime,scene));
+  }
+
+  function buildLuaUnitRows(runtime,scene){
     const rows=timedSync331('luaUnitStateMs', () => list(runtime?.tokens).map(token=>{
       const entity=entityForToken(token)||{},computed=window.GRPGStatsV113?.compute?.(entity,{kind:token.npcId?'npc':'player',inCombat:true,temporaryModifiers:timedStatModifiers122(token)})||{},defense= incomingDefense119(token,'light'),stats={...(computed.abilities||{}),...(computed.values||{}),hpCurrent:num(token.hpCurrent),hpMax:num(token.hpMax),max_hp:num(token.hpMax),armorClass:defense.defenseBonus,armor_class:defense.defenseBonus,baseArmorClass:defense.baseArmorClass,shieldArmorClass:defense.shieldArmorClass,absorption:defense.damageReduction,baseAbsorption:defense.baseAbsorption,armorAbsorption:defense.armorAbsorption,shieldAbsorption:defense.shieldAbsorption,coverAbsorption:defense.coverAbsorption,initiative_bonus:initiativeBonus195(token),defense:defense.damageReduction};
       const inventory=list(tokenInventoryOwner120(token).rows).map(entry=>{const item=equipmentItem105(entry?.itemId)||{},state=itemRuntimeStateV138(token,item,item.id);return{id:String(entry?.itemId||''),instanceId:String(state.id||''),itemId:String(entry?.itemId||''),name:String(item.name||entry?.itemId||''),type:String(item.type||'gear'),qty:Math.max(0,Math.trunc(num(entry?.qty,0))),tags:list(item.tags).map(String),durability:state.durability,durabilityMax:state.durabilityMax,broken:state.broken,charges:state.charges,chargesMax:state.chargesMax};}).filter(row=>row.id&&row.qty>0);
