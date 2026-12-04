@@ -27,7 +27,7 @@ const html=fs.readFileSync(path.join(root,'renderer/index.html'),'utf8');
 w.document.write(html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,''));
 // Every renderer script is evaluated unmodified, in index.html order, sharing
 // browser-style lexical globals. Only OS/cloud/bootstrap boundaries are mocked.
-for(const m of html.matchAll(/<script src="\.\/([^"?]+)[^"]*"/g))vm.runInContext(fs.readFileSync(path.join(root,'renderer',m[1]),'utf8').replace('// New module is DM-only;', 'window.test312={modifierRows322,removePlayerModifier322,processTimedModifiers122,expire204,resetSession193,ensureSession193,refreshRuntimeSources122,beginCombatTransaction120,finishCombatTransaction120,coverContext312,hexNeighbours108,nearestHexNode108,updatePlayerHp105,centerOf,setConditionV138,createEquipmentUnit105,actualShot312,startWeaponAction312,beginShot312,local,applyStore,collectStoreFromRuntime,entityForToken,itemRuntimeStateV138,incomingDefense119,refreshEquipment311,movementState198,rollEvents225,requestAttackRolls119,applyLuaCommands119,runInteractiveLuaHookV138,runAutomaticHooks119,emit204,damageStages312,applyAbsorptionV138,applyHit199,wearArmorFromBlast093,routeMove312,setGrapple312,releaseGrapple312,conditionStateV138,reactionAvailable195,resources204,epochContext204,magazineState118,writeMagazineState118,disarm312,sensorDetection312,sensorSnapshot312,sharedDetection312,performLuaStandardAttackV138,startOwnTurn199,fitTokenToHex107,canCombatAct129,deviceContext312};\n// New module is DM-only;'),context,{filename:m[1]});
+for(const m of html.matchAll(/<script src="\.\/([^"?]+)[^"]*"/g))vm.runInContext(fs.readFileSync(path.join(root,'renderer',m[1]),'utf8').replace('// New module is DM-only;', 'window.test312={populateLuaDistances, withDistanceCache:fn=>{operation194={};try{return fn();}finally{operation194=null;}},modifierRows322,removePlayerModifier322,processTimedModifiers122,expire204,resetSession193,ensureSession193,refreshRuntimeSources122,beginCombatTransaction120,finishCombatTransaction120,coverContext312,hexNeighbours108,nearestHexNode108,updatePlayerHp105,centerOf,setConditionV138,createEquipmentUnit105,actualShot312,startWeaponAction312,beginShot312,local,applyStore,collectStoreFromRuntime,entityForToken,itemRuntimeStateV138,incomingDefense119,refreshEquipment311,movementState198,rollEvents225,requestAttackRolls119,applyLuaCommands119,runInteractiveLuaHookV138,runAutomaticHooks119,emit204,damageStages312,applyAbsorptionV138,applyHit199,wearArmorFromBlast093,routeMove312,setGrapple312,releaseGrapple312,conditionStateV138,reactionAvailable195,resources204,epochContext204,magazineState118,writeMagazineState118,disarm312,sensorDetection312,sensorSnapshot312,sharedDetection312,performLuaStandardAttackV138,startOwnTurn199,fitTokenToHex107,canCombatAct129,deviceContext312};\n// New module is DM-only;'),context,{filename:m[1]});
 const {CombatLuaPool331}=await import('../combat-lua-pool-v331.cjs');
 const pool=new CombatLuaPool331(path.join(root,'lua-sandbox-worker.cjs'));
 const timings=[];w.electronAPI.debugLog=async(label,payload)=>{if(label==='COMBAT_TURN_TIMING')timings.push(JSON.parse(JSON.stringify(payload)));};
@@ -50,6 +50,27 @@ try{
  const a=w.test312;
  a.applyStore({rangeSchema:109,cameraSchema:109,scenes:{s:{id:'s',name:'Turn',mode:'combat',width:30,height:20,fogMode:'off',assets:[],templates:[]}},runtimes:{s:{tokens:[]}},selectedSceneId:'s'});a.local.loaded=true;run("UI.openModule('combat')");
  run("Combat.getRuntime().tokens.push(createPlayerCombatToken('p'),createPlayerCombatToken('q'));Combat.getRuntime().initiativeOrder=Combat.getRuntime().tokens.map(t=>t.id);Combat.getRuntime().turnIndex=0;Combat.getRuntime().battleStarted191=true;Combat.getRuntime().round=1;Combat.getRuntime().tokens[1].hpCurrent=8;Combat.render()");
+ // The same 23-unit geometry must build once. Moving or resizing a unit
+ // invalidates only its pairs, and fresh Lua rows don't share distance objects.
+ run(`(() => {
+  const size=window.GRPGUnitSizeV184, original=size.distance;
+  const tokens=Array.from({length:23},(_,i)=>({id:String(i),x:i,y:i%4,w:1,h:1,unitSize:i%3===0?'large':'normal',footprintV184:true}));
+  let calls=0;
+  size.distance=(...args)=>{calls++;return original(...args);};
+  const rows=()=>{const result=tokens.map(t=>({id:t.id,distances:{}}));test312.populateLuaDistances(result,tokens,Combat.getScene());return result;};
+  try {
+   const expected=JSON.stringify(rows());calls=0;
+   test312.withDistanceCache(()=>{
+    const first=rows();
+    if(JSON.stringify(first)!==expected||calls!==253)throw Error('Initial distances differ');
+    if(JSON.stringify(rows())!==expected||calls!==253)throw Error('Unchanged distances recalculated');
+    tokens[0].x+=8;tokens[0].unitSize='huge';
+    const moved=rows();
+    if(calls!==275||moved[0].distances[1]!==original(tokens[0],tokens[1]))throw Error('Moved footprint cache is stale');
+    if(first[0].distances[1]===moved[0].distances[1])throw Error('Prior snapshot was mutated');
+   });
+  } finally {size.distance=original;}
+ })()`);
  const rt=()=>run('Combat.getRuntime()');
  await drive(run('Combat.nextTurn()'));
  assert.equal(rt().turnIndex,1);assert.equal(rt().tokens[1].hpCurrent,9);
