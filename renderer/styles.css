@@ -3019,3 +3019,15 @@ html[data-graphics-mode="lite"] #galaxy {
 }
 
 .selector-option[hidden], [data-selector-empty][hidden] { display: none !important; }
+
+.config-skill-tree-window {
+  width: min(96vw, 1500px);
+  max-width: none;
+  max-height: 92vh;
+  overflow: auto;
+  padding: clamp(12px, 2vw, 24px);
+}
+.config-skill-tree-window::backdrop { background: rgb(0 0 0 / 70%); }
+.config-skill-tree-window > header { justify-content: space-between; margin-bottom: 12px; }
+.config-skill-tree-window h2 { margin: 0; }
+.config-skill-tree-window :is(.sc-viewport176, .r177-viewport) { height: min(60vh, 720px); }
