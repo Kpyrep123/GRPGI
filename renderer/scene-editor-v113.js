@@ -1012,7 +1012,18 @@
   }
   // World Config edits baseStats only; combat ranges are derived by Stats Engine.
 
-  function equipmentItem105(id) { const item=id?normalizeEquipmentItemV2(Data.getItem?.(id)||EQUIPMENT?.[id]||{}):null;const upgraded=item&&window.GRPGGrenadeCatalogV321?window.GRPGGrenadeCatalogV321.upgrade(item):item;return upgraded&&window.GRPGMovementCatalogV323?window.GRPGMovementCatalogV323.upgrade(upgraded):upgraded; }
+  let luaEquipmentCatalog = null;
+  function equipmentItem105(id) {
+    if (!id) return null;
+    const raw = Data.getItem?.(id) || EQUIPMENT?.[id];
+    const cached = luaEquipmentCatalog?.get(id);
+    if (cached && cached.raw === raw) return cached.item;
+    const normalized = normalizeEquipmentItemV2(raw || {});
+    const upgraded = window.GRPGGrenadeCatalogV321?.upgrade(normalized) ?? normalized;
+    const item = window.GRPGMovementCatalogV323?.upgrade(upgraded) ?? upgraded;
+    luaEquipmentCatalog?.set(id, { raw, item });
+    return item;
+  }
   const CONDITION_NAMES_V138=new Set(['dying','stabilized','prone','stunned','grappled','unconscious','handsBusy','cannotHeal']);
   function conditionStateV138(token={}){
     window.GRPGCombatStateV291.stripMorale(token);
@@ -1307,7 +1318,14 @@
     let baseArmorClass=num(tokenDefense105(token),0),shieldArmorClass=0,coverArmorClass=Math.max(0,num(cover?.armorBonus,0));
     let baseAbsorption=token?.defenseOverrideV120?Math.max(0,num(token?.defense,0)):0,armorAbsorption=0,shieldAbsorption=0,coverAbsorption=Math.max(0,num(cover?.hardness,0));
     if(entity&&window.GRPGStatsV113?.compute){
-      const source=clone(entity);source.equipmentSlots={...(source.equipmentSlots||source.loadout||{})};
+      // Durability checks can normalize the live instances. Keep the same
+      // inventory snapshot for all defense variants, without cloning lore or media.
+      const source={...entity,equipmentSlots:{...(entity.equipmentSlots||entity.loadout||{})}};
+      if (Array.isArray(entity.inventory)) {
+        const usedIds = new Set([...Object.values(source.equipmentSlots),
+          ...list(entity.implantSlots?.length ? entity.implantSlots : entity.installedImplantIds)]);
+        source.inventory=clone(entity.inventory.filter(row=>usedIds.has(row.itemId)));
+      }
       for(const [slot,id] of Object.entries(source.equipmentSlots)){const item=equipmentItem105(id);if(item&&item.type!=='armor'&&itemBrokenV138(token,item,slot))source.equipmentSlots[slot]='';}
       // Keep slot indexes stable: runtime durability belongs to the equipped instance.
       const implants=list(source.implantSlots?.length?source.implantSlots:source.installedImplantIds).map((id,index)=>itemBrokenV138(token,equipmentItem105(id),`implant:${index}`)?'':id);
@@ -1326,9 +1344,9 @@
       }
       if(resolvedType==='energy')for(const {slot} of wornShields)source.equipmentSlots[slot]='';
       try{
-        const slots=source.equipmentSlots,shields=wornShields.filter(row=>slots[row.slot]),withoutShield=clone(source);
+        const slots=source.equipmentSlots,shields=wornShields.filter(row=>slots[row.slot]),withoutShield={...source,equipmentSlots:{...slots}};
         for(const {slot} of shields)withoutShield.equipmentSlots[slot]='';
-        const withoutArmor=clone(withoutShield);withoutArmor.equipmentSlots.armor='';withoutArmor.implantSlots=list(withoutArmor.implantSlots).map(id=>itemIsPhysicalArmor119(equipmentItem105(id)||{})?'':id);withoutArmor.installedImplantIds=withoutArmor.implantSlots.slice();
+        const withoutArmor={...withoutShield,equipmentSlots:{...withoutShield.equipmentSlots,armor:''}};withoutArmor.implantSlots=list(withoutArmor.implantSlots).map(id=>itemIsPhysicalArmor119(equipmentItem105(id)||{})?'':id);withoutArmor.installedImplantIds=withoutArmor.implantSlots.slice();
         const computeOptions={kind:token?.npcId?'npc':'player',inCombat:true,incomingWeaponCategory:category,incomingDamageType:window.GRPGDamageTypesV202.normalize(damageType),temporaryModifiers:timedStatModifiers122(token)},computedBase=window.GRPGStatsV113.compute(withoutArmor,computeOptions),computed=window.GRPGStatsV113.compute(withoutShield,computeOptions);
         if(resolvedType==='energy')energyProtectionPercent=clamp104(num(computed?.values?.energyProtectionPercent),0,100);
         if(resolvedType==='gas'){
@@ -1338,11 +1356,11 @@
         if(!token?.armorClassOverrideV120)baseArmorClass=num(computed?.values?.armorClass,baseArmorClass);
         if(!token?.defenseOverrideV120){baseAbsorption=Math.max(0,num(computedBase?.values?.defense,0));armorAbsorption=Math.max(0,num(computed?.values?.defense,0)-baseAbsorption);}
         if(resolvedType==='explosive'&&wornArmor&&armorAbsorption>0){
-          const withoutWornArmor=clone(withoutShield);withoutWornArmor.equipmentSlots.armor='';
+          const withoutWornArmor={...withoutShield,equipmentSlots:{...withoutShield.equipmentSlots,armor:''}};
           wornArmorAbsorption=clamp104(num(computed?.values?.defense)-num(window.GRPGStatsV113.compute(withoutWornArmor,computeOptions)?.values?.defense),0,armorAbsorption);
         }
         // A shield in either hand participates. Multiple shields do not sum their bonuses.
-        const choices=shields.map(({slot,item})=>{const equipped=clone(withoutShield);equipped.equipmentSlots[slot]=slots[slot];const value=window.GRPGStatsV113.compute(equipped,computeOptions);return{bonus:Math.max(0,(equipmentBaseline311?null:window.GRPGEquipmentStatsV311?.get(token,slot)?.effectiveStats?.armorClass)??shieldBonus122(item),num(value?.values?.armorClass)-num(computed?.values?.armorClass)),absorption:Math.max(0,num(value?.values?.defense)-num(computed?.values?.defense))};}).sort((a,b)=>b.bonus-a.bonus||b.absorption-a.absorption);
+        const choices=shields.map(({slot,item})=>{const equipped={...withoutShield,equipmentSlots:{...withoutShield.equipmentSlots,[slot]:slots[slot]}};const value=window.GRPGStatsV113.compute(equipped,computeOptions);return{bonus:Math.max(0,(equipmentBaseline311?null:window.GRPGEquipmentStatsV311?.get(token,slot)?.effectiveStats?.armorClass)??shieldBonus122(item),num(value?.values?.armorClass)-num(computed?.values?.armorClass)),absorption:Math.max(0,num(value?.values?.defense)-num(computed?.values?.defense))};}).sort((a,b)=>b.bonus-a.bonus||b.absorption-a.absorption);
         shieldArmorClass=choices[0]?.bonus||0;if(!token?.defenseOverrideV120)shieldAbsorption=choices[0]?.absorption||0;
         if(!token?.armorClassOverrideV120){
           const dexContribution=num(list(computed?.breakdown?.armorClass).find(row=>row.op==='base'&&row.statRef==='dexterity')?.value),heavy=!itemBrokenV138(token,wornArmor,'armor')&&itemIsHeavyArmor122(wornArmor||{})&&wornArmor?.armorAllowsDexterity!==true;
@@ -3838,14 +3856,55 @@
     }
   }
 
-  function luaUnitRows119(runtime,scene){
+  // A native equipment plan only reads these values. Durability, ammo and
+  // charges are projected separately from the live instance on every hook.
+  function luaNativeEquipment(token, slot, item, entity) {
+    const api = window.GRPGEquipmentStatsV311;
+    const copy = itemRuntimeStateV138(token,item,slot);
+    const firstShot = !token.burstStateV122 || num(token.burstStateV122.nextShot,1) === 1;
+    const plan = () => api.native(api.plan(item,copy,slot,token.id,{
+      entity,inCombat:true,firstShot,weaponId:item.id,weaponCategory:item.weaponCategory
+    }));
+    // World's aberration overrides can change while a hook awaits input.
+    if (!operation194 || list(copy?.aberration252?.effects).length) return plan();
+    const cache = operation194.luaNativeEquipment ??= new WeakMap();
+    let slots = cache.get(token);
+    if (!slots) { slots = new Map(); cache.set(token,slots); }
+    const key = JSON.stringify([
+      item.id,item.type,item.damage,item.damageReduction,item.defense,item.armorClass,
+      item.shieldBlock,item.shieldCoverBonus,item.coverBonus,item.weaponCategory,item.modifiers,
+      copy?.id,copy?.broken,copy?.attachments,firstShot,entity.skills,entity.equipmentSlots,
+      entity.implantSlots,entity.stats?.hpCurrent,entity.stats?.hpMax
+    ]);
+    const previous = slots.get(slot);
+    if (previous?.key === key) {
+      if (turnTiming331) turnTiming331.luaNativeEquipmentHits=(turnTiming331.luaNativeEquipmentHits||0)+1;
+      return previous.result;
+    }
+    if (turnTiming331) turnTiming331.luaNativeEquipmentMisses=(turnTiming331.luaNativeEquipmentMisses||0)+1;
+    const result = plan();
+    slots.set(slot,{key,result});
+    return result;
+  }
+
+  function luaUnitRows119(runtime,scene) {
+    const previous = luaEquipmentCatalog;
+    luaEquipmentCatalog = new Map();
+    const project = () => buildLuaUnitRows(runtime,scene);
+    try {
+      const withEquipmentCache = window.GRPGStatsV113?.withProjectionEquipmentCache;
+      return withEquipmentCache ? withEquipmentCache(project) : project();
+    } finally { luaEquipmentCatalog = previous; }
+  }
+
+  function buildLuaUnitRows(runtime,scene){
     const rows=timedSync331('luaUnitStateMs', () => list(runtime?.tokens).map(token=>{
       const entity=timedSync331('luaEntityMs',()=>entityForToken(token))||{};
       const computed=timedSync331('luaStatsMs',()=>window.GRPGStatsV113?.compute?.(entity,{kind:token.npcId?'npc':'player',inCombat:true,temporaryModifiers:timedStatModifiers122(token)}))||{};
       const defense=timedSync331('luaDefenseMs',()=>incomingDefense119(token,'light'));
       const stats={...(computed.abilities||{}),...(computed.values||{}),hpCurrent:num(token.hpCurrent),hpMax:num(token.hpMax),max_hp:num(token.hpMax),armorClass:defense.defenseBonus,armor_class:defense.defenseBonus,baseArmorClass:defense.baseArmorClass,shieldArmorClass:defense.shieldArmorClass,absorption:defense.damageReduction,baseAbsorption:defense.baseAbsorption,armorAbsorption:defense.armorAbsorption,shieldAbsorption:defense.shieldAbsorption,coverAbsorption:defense.coverAbsorption,initiative_bonus:initiativeBonus195(token),defense:defense.damageReduction};
       const inventory=timedSync331('luaInventoryMs',()=>list(tokenInventoryOwner120(token).rows).map(entry=>{const item=equipmentItem105(entry?.itemId)||{},state=itemRuntimeStateV138(token,item,item.id);return{id:String(entry?.itemId||''),instanceId:String(state.id||''),itemId:String(entry?.itemId||''),name:String(item.name||entry?.itemId||''),type:String(item.type||'gear'),qty:Math.max(0,Math.trunc(num(entry?.qty,0))),tags:list(item.tags).map(String),durability:state.durability,durabilityMax:state.durabilityMax,broken:state.broken,charges:state.charges,chargesMax:state.chargesMax};}).filter(row=>row.id&&row.qty>0));
-      const equipped=timedSync331('luaEquippedMs',()=>equippedEntriesV138(token).map(({slot,item})=>{const state=itemRuntimeStateV138(token,item,slot),magazine=String(item.type)==='weapon'?magazineState118(token,item):{loaded:0,size:0,ammoTypeId:''};const calculated=(!equipmentBaseline311&&window.GRPGEquipmentStatsV311.get(token,slot))||window.GRPGEquipmentStatsV311.native(equipmentPlan311(token,slot,item));return{shieldBlock:Math.max(0,num(item.shieldBlock)),baseStats:calculated.baseStats,effectiveStats:calculated.effectiveStats,aberrations:calculated.aberrations,appliedAberrations:calculated.appliedAberrations,attachments:calculated.attachments,modifiers:clone(list(item.modifiers)),id:String(item.id),instanceId:String(state.id||''),rarity:String(state.rarity||item.rarity||''),itemId:String(item.id),name:String(item.name||item.id),type:String(item.type||'gear'),slot:String(slot),tags:list(item.tags).map(String),ammo:magazine.loaded,magazineSize:magazine.size,ammoTypeId:magazine.ammoTypeId,durability:state.durability,durabilityMax:state.durabilityMax,broken:state.broken,charges:state.charges,chargesMax:state.chargesMax};}));
+      const equipped=timedSync331('luaEquippedMs',()=>equippedEntriesV138(token).map(({slot,item})=>{const state=itemRuntimeStateV138(token,item,slot),magazine=String(item.type)==='weapon'?magazineState118(token,item):{loaded:0,size:0,ammoTypeId:''};const calculated=(!equipmentBaseline311&&window.GRPGEquipmentStatsV311.get(token,slot))||luaNativeEquipment(token,slot,item,entity);return{shieldBlock:Math.max(0,num(item.shieldBlock)),baseStats:calculated.baseStats,effectiveStats:calculated.effectiveStats,aberrations:calculated.aberrations,appliedAberrations:calculated.appliedAberrations,attachments:calculated.attachments,modifiers:clone(list(item.modifiers)),id:String(item.id),instanceId:String(state.id||''),rarity:String(state.rarity||item.rarity||''),itemId:String(item.id),name:String(item.name||item.id),type:String(item.type||'gear'),slot:String(slot),tags:list(item.tags).map(String),ammo:magazine.loaded,magazineSize:magazine.size,ammoTypeId:magazine.ammoTypeId,durability:state.durability,durabilityMax:state.durabilityMax,broken:state.broken,charges:state.charges,chargesMax:state.chargesMax};}));
       const itemIds=unique([...inventory.map(row=>row.itemId),...equipped.map(row=>row.itemId)]);
       const trained=unique([...list(entity.trainedSkills),...list(entity.trained),...Object.entries(entity.skillTraining||{}).filter(([,value])=>value===true||num(value)>0).map(([id])=>id),...Object.entries(entity.skillLevels||{}).filter(([,value])=>num(value)>0).map(([id])=>id)]);
       const movement=timedSync331('luaMovementMs',()=>movementState198(token,scene)),movementTotal=movement.budget,movementSpent=Math.max(0,num(token.movedThisTurn));
