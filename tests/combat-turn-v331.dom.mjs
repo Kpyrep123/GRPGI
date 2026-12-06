@@ -31,7 +31,16 @@ for(const m of html.matchAll(/<script src="\.\/([^"?]+)[^"]*"/g))vm.runInContext
 const {CombatLuaPool331}=await import('../combat-lua-pool-v331.cjs');
 const pool=new CombatLuaPool331(path.join(root,'lua-sandbox-worker.cjs'));
 const timings=[];w.electronAPI.debugLog=async(label,payload)=>{if(label==='COMBAT_TURN_TIMING')timings.push(JSON.parse(JSON.stringify(payload)));};
-w.electronAPI.runCombatLuaHook=async payload=>{try{return{ok:true,...await pool.run(payload,2000)};}catch(error){return{ok:false,message:error.message};}};
+const luaRequests=[];
+let rejectReactionBatch=false;
+w.electronAPI.runCombatLuaHook=async payload=>{
+ luaRequests.push({mode:payload.mode,hook:payload.hook,source:payload.input?.source?.id,
+   geometryKeys:Object.keys(payload.input?.params?.geometry204||{}).length,
+   sharedUnits:payload.mode==='check-batch'&&payload.input.units.length,
+   embeddedUnits:payload.checks?.some(check=>Object.hasOwn(check.input,'units'))});
+ if(rejectReactionBatch&&payload.mode==='check-batch')return{ok:false,message:'simulated batch limit'};
+ try{return{ok:true,...await pool.run(payload,2000)};}catch(error){return{ok:false,message:error.message};}
+};
 
 const pause=()=>new Promise(resolve=>setTimeout(resolve,8));
 async function drive(promise,custom){
@@ -46,7 +55,7 @@ async function drive(promise,custom){
  if(!done)throw Error('Modal sequence timed out');if(failure)throw failure;return result;
 }
 try{
- run(`applyWorldData({skills:{SKILLS:{turn:{id:'turn',name:'Turn hooks',activationType:'passive',luaEnabled:true,luaScript:"function GetCostMode() return 'scripted' end function OnTurnEnd(self,p) self:SetData('ends',self:GetData('ends',0)+1) end function OnTurnStart(self,p) self:SetData('starts',self:GetData('starts',0)+1);self:GetCaster():Heal(1) end"},reaction:{id:'reaction',name:'Turn reaction',activationType:'reaction',luaEnabled:true,luaScript:"function GetCostMode() return 'scripted' end function GetEventScope() return 'scene' end function OnTurnStart(self,p) SpendReaction(self:GetCaster());self:SetData('used',self:GetData('used',0)+1);self:SetData('seenHealth',p.target:GetHealth()) end"}}},players:{PLAYER_TEMPLATES:{gm:{id:'gm',role:'gm'},p:{id:'p',role:'player',displayName:'Actor',skills:['turn','reaction'],abilityBase:{endurance:3},stats:{hpCurrent:10,hpMax:10}},q:{id:'q',role:'player',displayName:'Target',skills:['turn'],abilityBase:{endurance:3},stats:{hpCurrent:10,hpMax:10}}}}});App.state=makeDefaultState();App.currentUserId='gm';Sync.config={enabled:false};App.renderLive=()=>{};App.refreshAfterLocalWrite=()=>{};App.writeLocalMirrors=async()=>({ok:true});Persistence.save=async()=>({ok:true});Toast.show=()=>{};`);
+ run(`applyWorldData({skills:{SKILLS:{turn:{id:'turn',name:'Turn hooks',activationType:'passive',luaEnabled:true,luaScript:"function GetCostMode() return 'scripted' end function OnTurnEnd(self,p) self:SetData('ends',self:GetData('ends',0)+1) end function OnTurnStart(self,p) self:SetData('starts',self:GetData('starts',0)+1);self:GetCaster():Heal(1) end"},reaction:{id:'reaction',name:'Turn reaction',activationType:'reaction',luaEnabled:true,luaScript:"function GetCostMode() return 'scripted' end function GetEventScope() return 'scene' end function OnTurnStart(self,p) SpendReaction(self:GetCaster());self:SetData('used',self:GetData('used',0)+1);self:SetData('seenHealth',p.target:GetHealth()) end"},watch:{id:'watch',name:'Spatial check',activationType:'reaction',luaEnabled:true,luaScript:"function CanOnTurnStart(self,p) local distance=DistanceBetween(self:GetCaster(),p.target,{mode='center'});return distance<0 end function OnTurnStart() error('unavailable reaction executed') end"}}},players:{PLAYER_TEMPLATES:{gm:{id:'gm',role:'gm'},p:{id:'p',role:'player',displayName:'Actor',skills:['turn','reaction'],abilityBase:{endurance:3},stats:{hpCurrent:10,hpMax:10}},q:{id:'q',role:'player',displayName:'Target',skills:['turn','watch'],abilityBase:{endurance:3},stats:{hpCurrent:10,hpMax:10}}}}});App.state=makeDefaultState();App.currentUserId='gm';Sync.config={enabled:false};App.renderLive=()=>{};App.refreshAfterLocalWrite=()=>{};App.writeLocalMirrors=async()=>({ok:true});Persistence.save=async()=>({ok:true});Toast.show=()=>{};`);
  const a=w.test312;
  a.applyStore({rangeSchema:109,cameraSchema:109,scenes:{s:{id:'s',name:'Turn',mode:'combat',width:30,height:20,fogMode:'off',assets:[],templates:[]}},runtimes:{s:{tokens:[]}},selectedSceneId:'s'});a.local.loaded=true;run("UI.openModule('combat')");
  run("Combat.getRuntime().tokens.push(createPlayerCombatToken('p'),createPlayerCombatToken('q'));Combat.getRuntime().initiativeOrder=Combat.getRuntime().tokens.map(t=>t.id);Combat.getRuntime().turnIndex=0;Combat.getRuntime().battleStarted191=true;Combat.getRuntime().round=1;Combat.getRuntime().tokens[1].hpCurrent=8;Combat.render()");
@@ -101,9 +110,19 @@ try{
  assert.equal(rt().tokens[0].luaState204['skill:turn'].ends,1);assert.equal(rt().tokens[1].luaState204['skill:turn'].starts,1);
  assert.equal(rt().tokens[0].luaState204['skill:reaction'].used,1);
  assert.equal(rt().tokens[0].luaState204['skill:reaction'].seenHealth,9);
+ const batches=luaRequests.filter(row=>row.mode==='check-batch');
+ assert(batches.length>0&&batches.every(row=>row.sharedUnits===24&&!row.embeddedUnits));
+ assert(luaRequests.some(row=>row.mode==='check'&&row.source==='watch'&&row.geometryKeys>0),'geometry is resolved only for the requesting check');
+ const executedReaction=luaRequests.findIndex(row=>row.mode==='execute'&&row.source==='reaction');
+ assert(executedReaction>=0&&luaRequests.slice(executedReaction+1).some(row=>row.mode==='check'&&row.source==='watch'),
+  'unselected reactions are checked again after the chosen reaction');
  assert.equal(timings.length,1);assert(timings[0].luaCalls>0);assert(timings[0].luaStatsMs>0);assert(timings[0].luaDefenseMs>0);assert(timings[0].luaUnitProjectionHits>timings[0].luaUnitProjectionBuilds);assert(timings[0].OnTurnEndMs>=0);assert(timings[0].OnTurnStartMs>=0);assert(timings[0].checkpointMs>=0);
  assert(Number.isFinite(timings[0].modalWaitMs));assert.equal(timings[0].failed,false);
+ assert(timings[0].luaBatchedReactionChecks>=2);
+ rejectReactionBatch=true;
  await drive(run('Combat.nextTurn()'));
+ assert(timings[1].luaReactionBatchFallbacks>=1);
+ assert.equal(timings[1].failed,false);
  assert.equal(rt().turnIndex,0);assert.equal(rt().round,2);assert.equal(timings.length,2);
  assert.equal(rt().tokens[0].luaState204['skill:turn'].starts,1);assert.equal(rt().tokens[1].luaState204['skill:turn'].ends,1);
  // Compare incremental snapshots against the normal uncached path in a scene

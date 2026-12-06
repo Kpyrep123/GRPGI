@@ -12,6 +12,21 @@ const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
   await assert.rejects(p.run(payload('function OnTurnStart() error("script failure") end'),2000),/script failure/);
   assert.equal((await p.run(payload('function OnTurnStart() assert(leaked==nil);return 3 end'),2000)).returnValue,3);
   assert.equal(p.stats.created,1,'one host, separate Lua states');
+  const units=[{id:'p',hpCurrent:9},{id:'q',hpCurrent:4}];
+  const objects204=[{id:'prop',name:'Shared prop'}];
+  const check=(id,script)=>({script,input:{source:{id,ownerId:id},params:{casterId:id}}});
+  const checks=[
+    check('p',"marker=1; function CanOnTurnStart(self,p) assert(GetObject('prop'):GetName() == 'Shared prop'); assert(self:GetCaster():GetId()=='p'); GetUnit('q').__data.hpCurrent=1; return true end function OnTurnStart() error('must not execute') end"),
+    check('q',"function CanOnTurnStart(self,p) assert(marker==nil); assert(p.caster:GetId()=='q'); assert(self:GetCaster():GetHealth()==4); return false end function OnTurnStart() end"),
+    check('q',"function CanOnTurnStart() error('check failure') end function OnTurnStart() end")
+  ];
+  const batch={mode:'check-batch',hook:'OnTurnStart',input:{units,objects204},checks};
+  const {checksResult}=await p.run(batch,2000);
+  assert.deepEqual(checksResult.map(result=>[result.ok,result.eligible]),[[true,true],[true,false],[false,undefined]]);
+  assert.match(checksResult[2].message,/check failure/);
+  assert.deepEqual(checksResult[0].commands,[],'checking never executes the reaction');
+  assert.equal(p.stats.created,1,'batch reuses the host without sharing Lua state');
+  await assert.rejects(p.run({...batch,checks:[...checks,...checks]},2000),/от 2 до 4/);
   const endless=p.run(payload('function OnTurnStart() while true do end end'),100);
   const after=p.run(payload('function OnTurnStart() return 4 end'),2000);
   await assert.rejects(endless,/превышен лимит/);assert.equal((await after).returnValue,4);assert.equal(p.stats.created,2);
