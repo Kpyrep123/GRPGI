@@ -1324,7 +1324,7 @@
       if (Array.isArray(entity.inventory)) {
         const usedIds = new Set([...Object.values(source.equipmentSlots),
           ...list(entity.implantSlots?.length ? entity.implantSlots : entity.installedImplantIds)]);
-        source.inventory=clone(entity.inventory.filter(row=>usedIds.has(row.itemId)));
+        source.inventory=clone(entity.inventory.filter(row=>usedIds.has(row?.itemId)));
       }
       for(const [slot,id] of Object.entries(source.equipmentSlots)){const item=equipmentItem105(id);if(item&&item.type!=='armor'&&itemBrokenV138(token,item,slot))source.equipmentSlots[slot]='';}
       // Keep slot indexes stable: runtime durability belongs to the equipped instance.
@@ -3897,21 +3897,151 @@
     } finally { luaEquipmentCatalog = previous; }
   }
 
-  function buildLuaUnitRows(runtime,scene){
-    const rows=timedSync331('luaUnitStateMs', () => list(runtime?.tokens).map(token=>{
-      const entity=timedSync331('luaEntityMs',()=>entityForToken(token))||{};
-      const computed=timedSync331('luaStatsMs',()=>window.GRPGStatsV113?.compute?.(entity,{kind:token.npcId?'npc':'player',inCombat:true,temporaryModifiers:timedStatModifiers122(token)}))||{};
-      const defense=timedSync331('luaDefenseMs',()=>incomingDefense119(token,'light'));
-      const stats={...(computed.abilities||{}),...(computed.values||{}),hpCurrent:num(token.hpCurrent),hpMax:num(token.hpMax),max_hp:num(token.hpMax),armorClass:defense.defenseBonus,armor_class:defense.defenseBonus,baseArmorClass:defense.baseArmorClass,shieldArmorClass:defense.shieldArmorClass,absorption:defense.damageReduction,baseAbsorption:defense.baseAbsorption,armorAbsorption:defense.armorAbsorption,shieldAbsorption:defense.shieldAbsorption,coverAbsorption:defense.coverAbsorption,initiative_bonus:initiativeBonus195(token),defense:defense.damageReduction};
-      const inventory=timedSync331('luaInventoryMs',()=>list(tokenInventoryOwner120(token).rows).map(entry=>{const item=equipmentItem105(entry?.itemId)||{},state=itemRuntimeStateV138(token,item,item.id);return{id:String(entry?.itemId||''),instanceId:String(state.id||''),itemId:String(entry?.itemId||''),name:String(item.name||entry?.itemId||''),type:String(item.type||'gear'),qty:Math.max(0,Math.trunc(num(entry?.qty,0))),tags:list(item.tags).map(String),durability:state.durability,durabilityMax:state.durabilityMax,broken:state.broken,charges:state.charges,chargesMax:state.chargesMax};}).filter(row=>row.id&&row.qty>0));
-      const equipped=timedSync331('luaEquippedMs',()=>equippedEntriesV138(token).map(({slot,item})=>{const state=itemRuntimeStateV138(token,item,slot),magazine=String(item.type)==='weapon'?magazineState118(token,item):{loaded:0,size:0,ammoTypeId:''};const calculated=(!equipmentBaseline311&&window.GRPGEquipmentStatsV311.get(token,slot))||luaNativeEquipment(token,slot,item,entity);return{shieldBlock:Math.max(0,num(item.shieldBlock)),baseStats:calculated.baseStats,effectiveStats:calculated.effectiveStats,aberrations:calculated.aberrations,appliedAberrations:calculated.appliedAberrations,attachments:calculated.attachments,modifiers:clone(list(item.modifiers)),id:String(item.id),instanceId:String(state.id||''),rarity:String(state.rarity||item.rarity||''),itemId:String(item.id),name:String(item.name||item.id),type:String(item.type||'gear'),slot:String(slot),tags:list(item.tags).map(String),ammo:magazine.loaded,magazineSize:magazine.size,ammoTypeId:magazine.ammoTypeId,durability:state.durability,durabilityMax:state.durabilityMax,broken:state.broken,charges:state.charges,chargesMax:state.chargesMax};}));
-      const itemIds=unique([...inventory.map(row=>row.itemId),...equipped.map(row=>row.itemId)]);
-      const trained=unique([...list(entity.trainedSkills),...list(entity.trained),...Object.entries(entity.skillTraining||{}).filter(([,value])=>value===true||num(value)>0).map(([id])=>id),...Object.entries(entity.skillLevels||{}).filter(([,value])=>num(value)>0).map(([id])=>id)]);
-      const movement=timedSync331('luaMovementMs',()=>movementState198(token,scene)),movementTotal=movement.budget,movementSpent=Math.max(0,num(token.movedThisTurn));
-      stats.movement=movement.speed;if(movement.carries)stats.carryCapacity=movement.capacity;
-      return {combat312:clone(Runtime312.state(token)),ownTurn312:num(token.ownTurnV199),detections312:sensorSnapshot312(token),droneActions225:droneActions225(token),droneActionsMax225:Math.max(0,num(token.droneActions)),droneShareVision225:droneShareVision225(token),resources204:resources204(token),modifierData204:clone(list(token.timedModifiersV122)),operatorId204:String(token.operatorTokenIdV129||''),reactionDebt204:num(token.reactionDebt204),withdrawn204:withdrawn194(token),injuryPoints:Trauma195.ensure(token).injuryPoints,injuryDegree:injurySeverity129(token),checkPenalty:checkPenalty199(token),checkDisadvantage:injuryDisadvantage129(token),heavyWeaponRestricted:heavyBlocked195(token),id:String(token.id),name:String(token.name||token.id),kind:token.playerId?'player':token.npcId?'npc':'unit',teamId:String(token.teamId||token.factionId||(token.playerId?'players':token.npcId?'npcs':token.type||'units')),hpCurrent:num(token.hpCurrent),hpMax:num(token.hpMax),x:centerOf(token).x,y:centerOf(token).y,stats,abilities:unique(entity.skills),trained,items:itemIds,inventory,equipped,modifiers:list(token.timedModifiersV122).map(row=>String(row.id)),reactionEligible204:num(token.hpCurrent)>0&&!reactionBlocked195(token)&&!withdrawn194(token)&&!conditionStateV138(token).stunned&&!conditionStateV138(token).unconscious&&!conditionStateV138(token).dying&&!isControlledDevice200(token),actionAvailable:!actionSpent191(token)&&canCombatAct129(token),reactionAvailable:reactionAvailable195(token),movementSpent,movementRemaining:Math.max(0,movementTotal-movementSpent),conditions:{...clone(conditionStateV138(token))},movementMode:String(token.movementModeV138||'ground'),distances:{}};
+  // Compare inputs by value: combat commands can edit an inventory instance
+  // in place, so comparing the token or profile object by reference is unsafe.
+  function luaProjectionRecordKey(record) {
+    if (!record) return '';
+    const {image,...data}=record;
+    return JSON.stringify(data);
+  }
+
+  function luaUnitProjectionInputs(token,scene,definitions,basicSkills,aberrations) {
+    const source=token.playerId ? App.state?.users?.[token.playerId] || PLAYER_TEMPLATES?.[token.playerId]
+      : token.npcId ? Data.getNpc(token.npcId) : token.faunaId ? Data.getFauna?.(token.faunaId) || FAUNA?.[token.faunaId] : null;
+    const originFields=[
+      Data.socialOrigins?.[source?.socialOriginId] || worldData?.socialOrigins?.SOCIAL_ORIGINS?.[source?.socialOriginId],
+      Data.geographicOrigins?.[source?.geographicOriginId] || worldData?.geographicOrigins?.GEOGRAPHIC_ORIGINS?.[source?.geographicOriginId]
+    ];
+    const skills=new Set([
+      ...list(source?.skills || source?.skillIds).map(skill=>String(skill?.id || skill?.skillId || skill?.key || skill || '').trim()),
+      ...(token.playerId ? basicSkills : []),
+      ...originFields.flatMap(origin=>list(origin?.grantedSkillIds))
+    ]);
+    const itemIds=new Set([token.equipmentItemId,...Object.values(source?.equipmentSlots || {}),...Object.values(source?.loadout || {}),
+      ...Object.values(token.npcGearV287?.equipmentSlots || {}),...list(source?.implantSlots),...list(source?.installedImplantIds),
+      ...[...list(source?.inventory),...list(token.combatInventoryV120)].map(row=>row?.itemId),
+      ...Object.values(token.weaponMagazinesV118 || {}).map(row=>row?.ammoTypeId),
+      ...Object.values(source?.weaponMagazines || {}).map(row=>row?.ammoTypeId)
+    ].filter(Boolean).map(id=>String(id).trim()));
+    const definitionKey=record=>{
+      if(!record)return '';
+      if(typeof record!=='object')return JSON.stringify(record);
+      if(!definitions.has(record))definitions.set(record,luaProjectionRecordKey(record));
+      return definitions.get(record);
+    };
+    // These fields are read live in the Lua envelope below. Movement uses
+    // just the no_movement restriction, not the action receipts or resources.
+    const {image,x,y,w,h,luaState204,luaResources204,luaCombat312,...localState}=token;
+    return [
+      JSON.stringify(localState),luaProjectionRecordKey(source),inBattle191(scene),local.store?.session193?.battleId,
+      restriction312(token,'no_movement'),aberrations,equipmentBaseline311,
+      equipmentBaseline311 ? null : calculated312.get(token)?.final,
+      equipmentBaseline311 ? null : JSON.stringify(window.GRPGEquipmentStatsV311?.rows(token)),
+      ...originFields.map(definitionKey),skills.size,
+      ...[...skills].map(id=>definitionKey(Data.skills?.[id] || worldData?.skills?.SKILLS?.[id])),
+      ...[...itemIds].flatMap(id=>{
+        const item=Data.getItem(id),statsItem=EQUIPMENT?.[id];
+        return [definitionKey(item),definitionKey(statsItem)];
+      })
+    ];
+  }
+
+  function projectLuaUnit(token,scene){
+    const entity=timedSync331('luaEntityMs',()=>entityForToken(token))||{};
+    const computed=timedSync331('luaStatsMs',()=>window.GRPGStatsV113?.compute?.(entity,{kind:token.npcId?'npc':'player',inCombat:true,temporaryModifiers:timedStatModifiers122(token)}))||{};
+    const defense=timedSync331('luaDefenseMs',()=>incomingDefense119(token,'light'));
+    const stats={...(computed.abilities||{}),...(computed.values||{}),hpCurrent:num(token.hpCurrent),hpMax:num(token.hpMax),max_hp:num(token.hpMax),armorClass:defense.defenseBonus,armor_class:defense.defenseBonus,baseArmorClass:defense.baseArmorClass,shieldArmorClass:defense.shieldArmorClass,absorption:defense.damageReduction,baseAbsorption:defense.baseAbsorption,armorAbsorption:defense.armorAbsorption,shieldAbsorption:defense.shieldAbsorption,coverAbsorption:defense.coverAbsorption,initiative_bonus:initiativeBonus195(token),defense:defense.damageReduction};
+    const inventory=timedSync331('luaInventoryMs',()=>list(tokenInventoryOwner120(token).rows).map(entry=>{
+      const item=equipmentItem105(entry?.itemId)||{};
+      const state=itemRuntimeStateV138(token,item,item.id);
+      const itemId=String(entry?.itemId||'');
+      return {
+        id:itemId,instanceId:String(state.id||''),itemId,name:String(item.name||itemId),
+        type:String(item.type||'gear'),qty:Math.max(0,Math.trunc(num(entry?.qty,0))),
+        tags:list(item.tags).map(String),durability:state.durability,durabilityMax:state.durabilityMax,
+        broken:state.broken,charges:state.charges,chargesMax:state.chargesMax
+      };
+    }).filter(row=>row.id&&row.qty>0));
+    const equipped=timedSync331('luaEquippedMs',()=>equippedEntriesV138(token).map(({slot,item})=>{
+      const state=itemRuntimeStateV138(token,item,slot);
+      const magazine=item.type==='weapon' ? magazineState118(token,item) : {loaded:0,size:0,ammoTypeId:''};
+      const calculated=(!equipmentBaseline311&&window.GRPGEquipmentStatsV311.get(token,slot))
+        ||luaNativeEquipment(token,slot,item,entity);
+      return {
+        shieldBlock:Math.max(0,num(item.shieldBlock)),baseStats:calculated.baseStats,
+        effectiveStats:calculated.effectiveStats,aberrations:calculated.aberrations,
+        appliedAberrations:calculated.appliedAberrations,attachments:calculated.attachments,
+        modifiers:clone(list(item.modifiers)),id:String(item.id),instanceId:String(state.id||''),
+        rarity:String(state.rarity||item.rarity||''),itemId:String(item.id),name:String(item.name||item.id),
+        type:String(item.type||'gear'),slot:String(slot),tags:list(item.tags).map(String),
+        ammo:magazine.loaded,magazineSize:magazine.size,ammoTypeId:magazine.ammoTypeId,
+        durability:state.durability,durabilityMax:state.durabilityMax,broken:state.broken,
+        charges:state.charges,chargesMax:state.chargesMax
+      };
     }));
-    timedSync331('luaDistancesMs', () => populateLuaDistances(rows, list(runtime?.tokens), scene));
+    const itemIds=unique([...inventory.map(row=>row.itemId),...equipped.map(row=>row.itemId)]);
+    const trained=unique([...list(entity.trainedSkills),...list(entity.trained),...Object.entries(entity.skillTraining||{}).filter(([,value])=>value===true||num(value)>0).map(([id])=>id),...Object.entries(entity.skillLevels||{}).filter(([,value])=>num(value)>0).map(([id])=>id)]);
+    const movement=timedSync331('luaMovementMs',()=>movementState198(token,scene)),movementTotal=movement.budget;
+    stats.movement=movement.speed;if(movement.carries)stats.carryCapacity=movement.capacity;
+    return {stats,inventory,equipped,itemIds,trained,abilities:unique(entity.skills),movementTotal};
+  }
+
+  function buildLuaUnitRows(runtime,scene){
+    const tokens=list(runtime?.tokens);
+    // Keep the cache only for this action. Reloading the world replaces the
+    // definitions, and the next action starts with a new cache.
+    const operation=operation194;
+    if(operation && operation.luaProjectionWorld!==worldData){
+      operation.luaProjectionWorld=worldData;
+      operation.luaUnitProjections=new WeakMap();
+    }
+    const cache=operation ? (operation.luaUnitProjections ??= new WeakMap()) : null;
+    const definitions=new WeakMap();
+    const basicSkills=cache ? Object.values(Data.skills || {}).filter(skill=>skill?.isBasic===true).map(skill=>skill.id) : [];
+    const aberrations=cache ? window.GRPGAberrationWeapons?.projectionKey?.() : '';
+    const rows=timedSync331('luaUnitStateMs', () => tokens.map(token=>{
+      // A drone's movement also depends on its operator and scene geometry.
+      // Keep that calculation live until those dependencies can be tracked.
+      const key=cache && !isControlledDevice200(token)
+        ? timedSync331('luaProjectionInputsMs',()=>luaUnitProjectionInputs(token,scene,definitions,basicSkills,aberrations))
+        : null;
+      const previous=key===null ? null : cache.get(token);
+      let projection;
+      if(previous && previous.key.length===key.length && key.every((part,index)=>part===previous.key[index])){
+        projection=previous.projection;
+        if(turnTiming331)turnTiming331.luaUnitProjectionHits=(turnTiming331.luaUnitProjectionHits||0)+1;
+      }else{
+        projection=projectLuaUnit(token,scene);
+        // Record the inputs from before the calculation. Some legacy items
+        // are normalized during a build and must be checked on the next read.
+        if(key!==null)cache.set(token,{key,projection});
+        if(turnTiming331)turnTiming331.luaUnitProjectionBuilds=(turnTiming331.luaUnitProjectionBuilds||0)+1;
+      }
+      const {stats,inventory,equipped,itemIds,trained,abilities,movementTotal}=projection;
+      const movementSpent=Math.max(0,num(token.movedThisTurn));
+      return {
+        combat312:clone(Runtime312.state(token)),ownTurn312:num(token.ownTurnV199),
+        detections312:sensorSnapshot312(token),droneActions225:droneActions225(token),
+        droneActionsMax225:Math.max(0,num(token.droneActions)),droneShareVision225:droneShareVision225(token),
+        resources204:resources204(token),modifierData204:clone(list(token.timedModifiersV122)),
+        operatorId204:String(token.operatorTokenIdV129||''),reactionDebt204:num(token.reactionDebt204),
+        withdrawn204:withdrawn194(token),injuryPoints:Trauma195.ensure(token).injuryPoints,
+        injuryDegree:injurySeverity129(token),checkPenalty:checkPenalty199(token),
+        checkDisadvantage:injuryDisadvantage129(token),heavyWeaponRestricted:heavyBlocked195(token),
+        id:String(token.id),name:String(token.name||token.id),kind:token.playerId?'player':token.npcId?'npc':'unit',
+        teamId:String(token.teamId||token.factionId||(token.playerId?'players':token.npcId?'npcs':token.type||'units')),
+        hpCurrent:num(token.hpCurrent),hpMax:num(token.hpMax),x:centerOf(token).x,y:centerOf(token).y,
+        stats,abilities,trained,items:itemIds,inventory,equipped,
+        modifiers:list(token.timedModifiersV122).map(row=>String(row.id)),
+        reactionEligible204:num(token.hpCurrent)>0&&!reactionBlocked195(token)&&!withdrawn194(token)
+          &&!conditionStateV138(token).stunned&&!conditionStateV138(token).unconscious
+          &&!conditionStateV138(token).dying&&!isControlledDevice200(token),
+        actionAvailable:!actionSpent191(token)&&canCombatAct129(token),reactionAvailable:reactionAvailable195(token),
+        movementSpent,movementRemaining:Math.max(0,movementTotal-movementSpent),
+        conditions:{...clone(conditionStateV138(token))},movementMode:String(token.movementModeV138||'ground'),distances:{}
+      };
+    }));
+    timedSync331('luaDistancesMs', () => populateLuaDistances(rows,tokens,scene));
     return rows;
   }
   function luaInput119(...args){return timedSync331('snapshotMs',()=>luaInputBase331(...args));}
