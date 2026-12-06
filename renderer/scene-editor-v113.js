@@ -1082,8 +1082,8 @@
     }
     return copies.updateResources(states[key],item);
   }
-  function equippedEntriesV138(token={}){
-    const entity=entityForToken(token)||{},slots=entity.equipmentSlots||entity.loadout||{},rows=[];
+  function equippedEntriesV138(token={},entity=entityForToken(token)||{}){
+    const slots=entity.equipmentSlots||entity.loadout||{},rows=[];
     for(const [slot,id] of Object.entries(slots)){const item=equipmentItem105(id);if(item)rows.push({slot:String(slot),item});}
     list(entity.implantSlots?.length?entity.implantSlots:entity.installedImplantIds).forEach((id,index)=>{const item=equipmentItem105(id);if(item)rows.push({slot:`implant:${index}`,item});});
     if(token.equipmentItemId){const item=equipmentItem105(token.equipmentItemId);if(item&&!rows.some(row=>row.item.id===item.id))rows.push({slot:'module',item});}
@@ -1244,10 +1244,18 @@
     const cover=coverBetween120(scene,centerOf(operator),centerOf(drone));if(cover.blocksAttack||sightSegmentBlocked105(scene,centerOf(operator),centerOf(drone),[operator.id,drone.id]))return{ok:false,reason:'Связь перекрыта полным укрытием'};
     return{ok:true,reason:'Связь установлена',distance};
   }
-  function droneActions225(operator){
-    if(!operator)return 0;
+  function droneActionCapacity225(operator){
     const entity=entityForToken(operator);
-    if(entity)operator.droneActions=Math.max(0,Math.trunc(num(window.GRPGStatsV113?.compute?.(entity,{kind:operator.npcId?'npc':'player',inCombat:true,temporaryModifiers:timedStatModifiers122(operator)})?.values?.droneActions)));
+    if(!entity)return null;
+    const computed=window.GRPGStatsV113?.compute?.(entity,{
+      kind:operator.npcId?'npc':'player',inCombat:true,temporaryModifiers:timedStatModifiers122(operator)
+    });
+    return Math.max(0,Math.trunc(num(computed?.values?.droneActions)));
+  }
+  function droneActions225(operator,capacity=undefined){
+    if(!operator)return 0;
+    const limit=capacity===undefined ? droneActionCapacity225(operator) : capacity;
+    if(limit!==null)operator.droneActions=limit;
     return window.GRPGCombatDevicesV200.remaining(operator,deviceEpoch200(operator));
   }
   function droneShareVision225(drone){
@@ -3143,7 +3151,7 @@
     try{
       if(!preview.steps){if(returnDrone231(token,preview.returnOwnerId231,scene,runtime))await checkpointCombat120('Возврат дрона',true);return;}
       let opportunity={alive:true,reactionUsed:false};const route323={id:makeId('route'),additional:false,dash:token.dashUsedV198===true,steps:0,spent:0},moveContext323={attacker:token,target:token,unit:token,movementKind204:'normal',route312:route323,action204:token.dashUsedV198?'Рывок':'Перемещение'};const effects={damage:0,effects:[]};await emitMovementEvent323('OnMoveStart',token,moveContext323,effects);
-      const sources=await prepareSources228(list(runtime.tokens).filter(actor=>!withdrawn194(actor)).flatMap(scriptSourcesForToken119));
+      const sources=await prepareSources228(collectLuaSources(list(runtime.tokens).filter(actor=>!withdrawn194(actor)),actor=>scriptSourcesForToken119(actor)));
       const stepHooks=sources.some(source=>handlesHook228(source,'OnPositionChanged')||handlesHook228(source,'OnMoveStep')||handlesHook228(source,'BeforeMoveStep'));
       const opportunityPossible=inBattle191()&&!token.disengagedV122&&list(runtime.tokens).some(actor=>
         actor.id!==token.id&&tokenTeam122(actor)!==tokenTeam122(token)&&reactionAvailable195(actor)
@@ -3390,14 +3398,28 @@
     return combatModal119({rolls225:[{unit:source,type:'damage'}],rollValue225:value=>value.damageRoll,title,subtitle:'Введите итог физического броска',body,confirm:'ПРИМЕНИТЬ',decline:'ОТМЕНИТЬ',read:form=>({damageRoll:Math.max(0,num(form.elements.damageRoll?.value,0))})});
   }
 
+  function collectLuaSources(tokens,select){
+    return timedSync331('luaSourceDiscoveryMs',()=>withLuaEquipmentCatalog(()=>tokens.flatMap(select)));
+  }
+
   function scriptSourcesForToken119(token={},shotAmmo=null){
     token=token&&typeof token==='object'?token:{};
     const entity=entityForToken(token)||{},rows=[],seen=new Set();
-    const add=(raw,kind)=>{if(!raw?.id||raw.luaEnabled!==true||!String(raw.luaScript||'').trim())return;const key=`${kind}:${raw.id}`;if(seen.has(key))return;seen.add(key);const activation=String(raw.activationType||'passive');rows.push({id:String(raw.id),name:String(raw.name||raw.id),kind,ownerToken:token,script:String(raw.luaScript),mode:kind==='skill'?(activation==='reaction'?'reaction':activation==='active'?'active':'automatic'):(raw.activeUse===true?'active':String(raw.luaTriggerMode||'automatic')==='reaction'?'reaction':'automatic'),reactionLabel:String(raw.luaReactionLabel||raw.name||raw.id),raw});};
+    const hasScript=raw=>raw?.id&&raw.luaEnabled===true&&String(raw.luaScript||'').trim();
+    const add=(raw,kind)=>{if(!hasScript(raw))return;const key=`${kind}:${raw.id}`;if(seen.has(key))return;seen.add(key);const activation=String(raw.activationType||'passive');rows.push({id:String(raw.id),name:String(raw.name||raw.id),kind,ownerToken:token,script:String(raw.luaScript),mode:kind==='skill'?(activation==='reaction'?'reaction':activation==='active'?'active':'automatic'):(raw.activeUse===true?'active':String(raw.luaTriggerMode||'automatic')==='reaction'?'reaction':'automatic'),reactionLabel:String(raw.luaReactionLabel||raw.name||raw.id),raw});};
     list(entity.skills).filter(id=>!basicSkills229[id]).forEach(id=>add(skillForScene118(id),'skill'));
     const slots=Object.values(entity.equipmentSlots||{}),implants=list(entity.implantSlots?.length?entity.implantSlots:entity.installedImplantIds);
-    unique([...slots,...implants,token.weaponId,token.grenadeId,token.equipmentItemId]).forEach(id=>{const item=equipmentItem105(id);if(item&&!itemBrokenV138(token,item,equippedEntriesV138(token).find(row=>row.item.id===item.id)?.slot||''))add(item,item.type==='implant'?'implant':'equipment');});
-    for(const entry of list(tokenInventoryOwner120(token).rows)){const item=equipmentItem105(entry?.itemId);if(item?.activeUse&&num(entry?.qty,0)>0)add(item,item.type==='implant'?'implant':'equipment');}
+    let equipped;
+    for(const id of unique([...slots,...implants,token.weaponId,token.grenadeId,token.equipmentItemId])){
+      const item=equipmentItem105(id);
+      // Only a Lua source needs its equipped instance resolved in this scan.
+      if(!hasScript(item))continue;
+      equipped??=equippedEntriesV138(token,entity);
+      const slot=equipped.find(row=>row.item.id===item.id)?.slot||'';
+      if(!itemBrokenV138(token,item,slot))add(item,item.type==='implant'?'implant':'equipment');
+    }
+    const inventory=token.npcId || equipped ? tokenInventoryOwner120(token).rows : entity.inventory;
+    for(const entry of list(inventory)){const item=equipmentItem105(entry?.itemId);if(item?.activeUse&&num(entry?.qty,0)>0)add(item,item.type==='implant'?'implant':'equipment');}
     add(shotAmmo,'ammo');
     return rows;
   }
@@ -3527,7 +3549,7 @@
   async function refreshEquipment311(context={}){
     if(!window.GRPGEquipmentStatsV311)return;
     const tokens=list(Combat.getRuntime()?.tokens);
-    const sources=await prepareSources228(tokens.flatMap(token=>scriptSourcesForToken119(token).filter(source=>source.mode==='automatic')));
+    const sources=await prepareSources228(collectLuaSources(tokens,token=>scriptSourcesForToken119(token).filter(source=>source.mode==='automatic')));
     const selected=sources.filter(source=>equipmentHooks311.some(hook=>handlesHook228(source,hook)));
     if(!selected.length){equipmentSignature311='';for(const token of tokens)calculated312.delete(token);for(const token of tokens)window.GRPGEquipmentStatsV311.set(token,[]);return;}
     let input;equipmentBaseline311=true;
@@ -3888,9 +3910,12 @@
   }
 
   function luaUnitRows119(runtime,scene) {
+    return withLuaEquipmentCatalog(()=>buildLuaUnitRows(runtime,scene));
+  }
+
+  function withLuaEquipmentCatalog(project) {
     const previous = luaEquipmentCatalog;
     luaEquipmentCatalog = new Map();
-    const project = () => buildLuaUnitRows(runtime,scene);
     try {
       const withEquipmentCache = window.GRPGStatsV113?.withProjectionEquipmentCache;
       return withEquipmentCache ? withEquipmentCache(project) : project();
@@ -3905,7 +3930,7 @@
     return JSON.stringify(data);
   }
 
-  function luaUnitProjectionInputs(token,scene,definitions,basicSkills,aberrations) {
+  function luaUnitProjectionInputs(token,scene,definitions,basicSkills,aberrations,equipmentRows,calculatedSpeed) {
     const source=token.playerId ? App.state?.users?.[token.playerId] || PLAYER_TEMPLATES?.[token.playerId]
       : token.npcId ? Data.getNpc(token.npcId) : token.faunaId ? Data.getFauna?.(token.faunaId) || FAUNA?.[token.faunaId] : null;
     const originFields=[
@@ -3929,14 +3954,17 @@
       if(!definitions.has(record))definitions.set(record,luaProjectionRecordKey(record));
       return definitions.get(record);
     };
-    // These fields are read live in the Lua envelope below. Movement uses
-    // just the no_movement restriction, not the action receipts or resources.
-    const {image,x,y,w,h,luaState204,luaResources204,luaCombat312,...localState}=token;
+    // Spent movement and spent actions belong to the live Lua row. They do
+    // not change the movement budget or the equipment stats. Burst state
+    // stays in the key because first-shot modifiers read it.
+    const {
+      image,x,y,w,h,luaState204,luaResources204,luaCombat312,droneActions,
+      movedThisTurn,actionUsed,reactionUsedV119,weaponAction312,currentShot312,...localState
+    }=token;
     return [
       JSON.stringify(localState),luaProjectionRecordKey(source),inBattle191(scene),local.store?.session193?.battleId,
-      restriction312(token,'no_movement'),aberrations,equipmentBaseline311,
-      equipmentBaseline311 ? null : calculated312.get(token)?.final,
-      equipmentBaseline311 ? null : JSON.stringify(window.GRPGEquipmentStatsV311?.rows(token)),
+      restriction312(token,'no_movement'),aberrations,calculatedSpeed,
+      equipmentRows.length ? JSON.stringify(equipmentRows) : '',
       ...originFields.map(definitionKey),skills.size,
       ...[...skills].map(id=>definitionKey(Data.skills?.[id] || worldData?.skills?.SKILLS?.[id])),
       ...[...itemIds].flatMap(id=>{
@@ -3994,18 +4022,28 @@
     if(operation && operation.luaProjectionWorld!==worldData){
       operation.luaProjectionWorld=worldData;
       operation.luaUnitProjections=new WeakMap();
+      operation.luaBaselineProjections=new WeakMap();
     }
     const cache=operation ? (operation.luaUnitProjections ??= new WeakMap()) : null;
+    const baseCache=operation ? (operation.luaBaselineProjections ??= new WeakMap()) : null;
     const definitions=new WeakMap();
     const basicSkills=cache ? Object.values(Data.skills || {}).filter(skill=>skill?.isBasic===true).map(skill=>skill.id) : [];
     const aberrations=cache ? window.GRPGAberrationWeapons?.projectionKey?.() : '';
     const rows=timedSync331('luaUnitStateMs', () => tokens.map(token=>{
       // A drone's movement also depends on its operator and scene geometry.
       // Keep that calculation live until those dependencies can be tracked.
-      const key=cache && !isControlledDevice200(token)
-        ? timedSync331('luaProjectionInputsMs',()=>luaUnitProjectionInputs(token,scene,definitions,basicSkills,aberrations))
+      const equipmentRows=window.GRPGEquipmentStatsV311?.rows(token)||[];
+      const calculatedSpeed=calculated312.get(token)?.final;
+      // Equipment hooks read native stats, while other hooks read the Lua
+      // result. Both views can stay cached, and units without overrides share
+      // one row across the two views.
+      const native=equipmentBaseline311&&(equipmentRows.length>0||calculatedSpeed!==undefined);
+      const selectedCache=native ? baseCache : cache;
+      const key=selectedCache && !isControlledDevice200(token)
+        ? timedSync331('luaProjectionInputsMs',()=>luaUnitProjectionInputs(token,scene,definitions,basicSkills,aberrations,
+          equipmentBaseline311 ? [] : equipmentRows,equipmentBaseline311 ? undefined : calculatedSpeed))
         : null;
-      const previous=key===null ? null : cache.get(token);
+      const previous=key===null ? null : selectedCache.get(token);
       let projection;
       if(previous && previous.key.length===key.length && key.every((part,index)=>part===previous.key[index])){
         projection=previous.projection;
@@ -4014,14 +4052,20 @@
         projection=projectLuaUnit(token,scene);
         // Record the inputs from before the calculation. Some legacy items
         // are normalized during a build and must be checked on the next read.
-        if(key!==null)cache.set(token,{key,projection});
+        if(key!==null)selectedCache.set(token,{key,projection});
         if(turnTiming331)turnTiming331.luaUnitProjectionBuilds=(turnTiming331.luaUnitProjectionBuilds||0)+1;
       }
       const {stats,inventory,equipped,itemIds,trained,abilities,movementTotal}=projection;
       const movementSpent=Math.max(0,num(token.movedThisTurn));
+      const detections312=sensorSnapshot312(token);
+      // Maximum device actions depend on stats. The remaining uses still
+      // come from the live resource and turn epoch in droneActions225.
+      if(key!==null&&projection.droneCapacity===undefined){
+        projection.droneCapacity=timedSync331('luaDroneCapacityMs',()=>droneActionCapacity225(token));
+      }
       return {
         combat312:clone(Runtime312.state(token)),ownTurn312:num(token.ownTurnV199),
-        detections312:sensorSnapshot312(token),droneActions225:droneActions225(token),
+        detections312,droneActions225:droneActions225(token,projection.droneCapacity),
         droneActionsMax225:Math.max(0,num(token.droneActions)),droneShareVision225:droneShareVision225(token),
         resources204:resources204(token),modifierData204:clone(list(token.timedModifiersV122)),
         operatorId204:String(token.operatorTokenIdV129||''),reactionDebt204:num(token.reactionDebt204),
@@ -4352,7 +4396,7 @@
     context.eventId204 ||=makeId('event');context={...context,unit:context.unit||owner};
     try{
       const actors=list(Combat.getRuntime()?.tokens).filter(actor=>!withdrawn194(actor)&&(!context.lifecycle204||actor.id===owner?.id));
-      const sources=await prepareSources228(actors.flatMap(actor=>scriptSourcesForToken119(actor,hook==='OnShotFired'&&actor.id===context.attacker?.id?context.ammo:null).filter(source=>source.mode!=='reaction')));
+      const sources=await prepareSources228(collectLuaSources(actors,actor=>scriptSourcesForToken119(actor,hook==='OnShotFired'&&actor.id===context.attacker?.id?context.ammo:null).filter(source=>source.mode!=='reaction')));
       for(const source of sources){
         if(context.areaSource323&&source.id===context.areaSource323.id&&source.kind===context.areaSource323.kind&&source.ownerToken.id===context.areaSource323.ownerId)continue;
         if(!handlesHook228(source,hook))continue;
@@ -4380,9 +4424,8 @@
       // after a selected reaction can change the state.
       let units;
       const readUnits=()=>units??=luaUnitRows119(Combat.getRuntime(),Combat.getScene());
-      const sources=await prepareSources228(list(Combat.getRuntime()?.tokens)
-        .filter(actor=>num(actor.hpCurrent)>0&&!withdrawn194(actor))
-        .flatMap(actor=>scriptSourcesForToken119(actor).filter(source=>source.mode==='reaction')));
+      const sources=await prepareSources228(collectLuaSources(list(Combat.getRuntime()?.tokens).filter(actor=>num(actor.hpCurrent)>0&&!withdrawn194(actor)),
+        actor=>scriptSourcesForToken119(actor).filter(source=>source.mode==='reaction')));
       for(const source of sources){
         const actor=source.ownerToken,id=actor.id;
         if(context.areaSource323&&source.id===context.areaSource323.id&&source.kind===context.areaSource323.kind&&id===context.areaSource323.ownerId)continue;

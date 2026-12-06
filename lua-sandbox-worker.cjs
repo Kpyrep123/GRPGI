@@ -1056,12 +1056,19 @@ async function run(payload = {}) {
   factory331 ||= new LuaFactory();
   const lua = await factory331.createEngine().catch(error=>{factory331=null;throw error;});
   try {
-    const prelude = PRELUDE.replace('__INPUT_PLACEHOLDER__', toLuaLiteral(payload.input || {}));
+    let input = payload.input || {};
+    let equipmentItems = [], statItems = [];
+    if (mode === 'equipment') {
+      // The resolver consumes these lists separately. They do not need to be
+      // serialized as part of the shared Lua input as well.
+      ({equipmentItems311:equipmentItems=[],statItems312:statItems=[],...input} = input);
+    }
+    const prelude = PRELUDE.replace('__INPUT_PLACEHOLDER__', toLuaLiteral(input));
     await lua.doString(prelude);
     if (mode === 'equipment') {
       const sources = payload.equipmentSources || [];
       if (!Array.isArray(sources) || sources.length > 128) throw Error('Equipment: лимит источников 128');
-      await lua.doString('__equipmentCalculating311 = true; __equipmentScripts311 = {}; __equipmentItems311 = '+toLuaLiteral(payload.input?.equipmentItems311 || [])+'; __statItems312 = '+toLuaLiteral(payload.input?.statItems312 || []));
+      await lua.doString('__equipmentCalculating311 = true; __equipmentScripts311 = {}; __equipmentItems311 = '+toLuaLiteral(equipmentItems || [])+'; __statItems312 = '+toLuaLiteral(statItems || []));
       for (const source of sources) {
         if (String(source.script || '').length > 80000) throw Error('Equipment: скрипт превышает лимит');
         // Each source has its own globals; scripts cannot overwrite another source's hooks.

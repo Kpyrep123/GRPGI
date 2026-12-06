@@ -27,7 +27,7 @@ const html=fs.readFileSync(path.join(root,'renderer/index.html'),'utf8');
 w.document.write(html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,''));
 // Every renderer script is evaluated unmodified, in index.html order, sharing
 // browser-style lexical globals. Only OS/cloud/bootstrap boundaries are mocked.
-for(const m of html.matchAll(/<script src="\.\/([^"?]+)[^"]*"/g))vm.runInContext(fs.readFileSync(path.join(root,'renderer',m[1]),'utf8').replace('// New module is DM-only;', 'window.test312={luaNativeEquipment,populateLuaDistances, luaUnitRows119,withOperationCache:fn=>{const before=operation194;operation194={};try{return fn();}finally{operation194=before;}},modifierRows322,removePlayerModifier322,processTimedModifiers122,expire204,resetSession193,ensureSession193,refreshRuntimeSources122,beginCombatTransaction120,finishCombatTransaction120,coverContext312,hexNeighbours108,nearestHexNode108,updatePlayerHp105,centerOf,setConditionV138,createEquipmentUnit105,actualShot312,startWeaponAction312,beginShot312,local,applyStore,collectStoreFromRuntime,entityForToken,itemRuntimeStateV138,incomingDefense119,refreshEquipment311,movementState198,rollEvents225,requestAttackRolls119,applyLuaCommands119,runInteractiveLuaHookV138,runAutomaticHooks119,emit204,damageStages312,applyAbsorptionV138,applyHit199,wearArmorFromBlast093,routeMove312,setGrapple312,releaseGrapple312,conditionStateV138,reactionAvailable195,resources204,epochContext204,magazineState118,writeMagazineState118,disarm312,sensorDetection312,sensorSnapshot312,sharedDetection312,performLuaStandardAttackV138,startOwnTurn199,fitTokenToHex107,canCombatAct129,deviceContext312};\n// New module is DM-only;'),context,{filename:m[1]});
+for(const m of html.matchAll(/<script src="\.\/([^"?]+)[^"]*"/g))vm.runInContext(fs.readFileSync(path.join(root,'renderer',m[1]),'utf8').replace('// New module is DM-only;', 'window.test312={luaNativeEquipment,populateLuaDistances, luaUnitRows119,withEquipmentBaseline:fn=>{equipmentBaseline311=true;try{return fn();}finally{equipmentBaseline311=false;}},withOperationCache:fn=>{const before=operation194;operation194={};try{return fn();}finally{operation194=before;}},modifierRows322,removePlayerModifier322,processTimedModifiers122,expire204,resetSession193,ensureSession193,refreshRuntimeSources122,beginCombatTransaction120,finishCombatTransaction120,coverContext312,hexNeighbours108,nearestHexNode108,updatePlayerHp105,centerOf,setConditionV138,createEquipmentUnit105,actualShot312,startWeaponAction312,beginShot312,local,applyStore,collectStoreFromRuntime,entityForToken,itemRuntimeStateV138,incomingDefense119,refreshEquipment311,movementState198,rollEvents225,requestAttackRolls119,applyLuaCommands119,runInteractiveLuaHookV138,runAutomaticHooks119,emit204,damageStages312,applyAbsorptionV138,applyHit199,wearArmorFromBlast093,routeMove312,setGrapple312,releaseGrapple312,conditionStateV138,reactionAvailable195,resources204,epochContext204,magazineState118,writeMagazineState118,disarm312,sensorDetection312,sensorSnapshot312,sharedDetection312,performLuaStandardAttackV138,startOwnTurn199,fitTokenToHex107,canCombatAct129,deviceContext312};\n// New module is DM-only;'),context,{filename:m[1]});
 const {CombatLuaPool331}=await import('../combat-lua-pool-v331.cjs');
 const pool=new CombatLuaPool331(path.join(root,'lua-sandbox-worker.cjs'));
 const timings=[];w.electronAPI.debugLog=async(label,payload)=>{if(label==='COMBAT_TURN_TIMING')timings.push(JSON.parse(JSON.stringify(payload)));};
@@ -139,6 +139,24 @@ try{
    const first=read(), same=read(), original=JSON.stringify(first);
    if(first[0].equipped!==same[0].equipped||first[1].stats!==same[1].stats)throw Error('Unchanged rows rebuilt');
    const [unit,other]=runtime.tokens;
+   const statsApi=window.GRPGEquipmentStatsV311;
+   const weaponRow=same[0].equipped.find(row=>row.slot==='primaryWeapon');
+   // The equipment worker supplies one override. A movement or attack
+   // alternates native and effective rows without changing either here.
+   const override={...weaponRow,effectiveStats:{...weaponRow.effectiveStats,damage:12}};
+   statsApi.set(unit,[override]);
+   const effective=read(), baseline=test.withEquipmentBaseline(read);
+   if(effective[0].equipped.find(row=>row.slot==='primaryWeapon').effectiveStats.damage!==12
+     ||baseline[0].equipped.find(row=>row.slot==='primaryWeapon').effectiveStats.damage!==3)throw Error('Equipment views were mixed');
+   if(read()[0].equipped!==effective[0].equipped||test.withEquipmentBaseline(read)[0].equipped!==baseline[0].equipped
+     ||baseline[1].equipped!==effective[1].equipped)throw Error('Alternating equipment views caused rebuilds');
+   statsApi.set(unit,[]);
+   const beforeMovement=read();
+   unit.movedThisTurn=(unit.movedThisTurn||0)+1;
+   unit.actionUsed=true;
+   const afterMovement=read();
+   if(afterMovement[0].stats!==beforeMovement[0].stats||afterMovement[0].movementRemaining!==beforeMovement[0].movementRemaining-1
+     ||afterMovement[0].actionAvailable)throw Error('Spent movement/actions did not update independently');
    const armorCopy=test.itemRuntimeStateV138(unit,armor,'armor');
    armorCopy.durability=0;
    const afterWear=read();
