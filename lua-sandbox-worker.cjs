@@ -1046,7 +1046,28 @@ for _, raw in ipairs(__equipmentItems311 or {}) do
 end
 `;
 
-async function run(payload = {}) {
+// A batch shares the serialized scene, but each check runs in a new engine.
+async function runReactionChecks(payload) {
+  const {checks,hook,input}=payload;
+  if (!Array.isArray(checks) || checks.length < 2 || checks.length > 4) {
+    throw Error('Lua: пакет должен содержать от 2 до 4 проверок');
+  }
+  if (!SUPPORTED_HOOKS.includes(hook)) throw Error(`Неподдерживаемый hook: ${hook}`);
+  const sharedInput = toLuaLiteral({units:input?.units,objects204:input?.objects204}).slice(1,-1);
+  const checksResult = [];
+  for (const check of checks) {
+    const {source,params,session204}=check?.input || {};
+    try {
+      checksResult.push(await run({mode:'check',hook,script:check?.script,input:{session204,source,params}},sharedInput));
+    } catch (error) {
+      checksResult.push({ok:false,message:String(error?.message || error)});
+    }
+  }
+  return {ok:true,checksResult};
+}
+
+async function run(payload = {}, sharedInput = '') {
+  if (payload.mode === 'check-batch') return runReactionChecks(payload);
   const script = String(payload.script || '');
   const hook = String(payload.hook || '');
   const mode = ['validate', 'check', 'execute', 'metadata', 'equipment'].includes(payload.mode) ? payload.mode : 'execute';
@@ -1063,7 +1084,10 @@ async function run(payload = {}) {
       // serialized as part of the shared Lua input as well.
       ({equipmentItems311:equipmentItems=[],statItems312:statItems=[],...input} = input);
     }
-    const prelude = PRELUDE.replace('__INPUT_PLACEHOLDER__', toLuaLiteral(input));
+    const inputLiteral = toLuaLiteral(input);
+    // Keep the shared fields at the same nesting depth as a single request.
+    const prelude = PRELUDE.replace('__INPUT_PLACEHOLDER__',()=>sharedInput
+      ? `{${sharedInput},${inputLiteral.slice(1,-1)}}` : inputLiteral);
     await lua.doString(prelude);
     if (mode === 'equipment') {
       const sources = payload.equipmentSources || [];

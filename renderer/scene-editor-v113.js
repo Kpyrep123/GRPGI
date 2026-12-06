@@ -4178,14 +4178,62 @@
   async function runLuaSource119(source,hook,context={},mode='execute'){
     await policy204(source);
     if(!handlesHook228(source,hook))return {ok:true,hasHook:false,eligible:false,commands:[]};
-    const supplied={...context,geometry204:{...(context.geometry204||{})}};
-    const input=luaInput119(source,{...supplied,event:hook},context.readUnits);
+    const input=luaHookInput119(source,hook,context);
+    return runLuaHookInput119(source,hook,mode,input);
+  }
+  function luaHookInput119(source,hook,context){
+    const geometry204={...(context.geometry204||{})};
+    return luaInput119(source,{...context,event:hook,geometry204},context.readUnits);
+  }
+  async function runLuaHookInput119(source,hook,mode,input,result){
+    const geometry=input.params.geometry204;
     for(let pass=0;pass<32;pass++){
-      const result=await callLua331({mode,hook,script:source.script,input});
+      result??=await callLua331({mode,hook,script:source.script,input});
       if(!result?.ok)throw new Error(`${source.name}: ${result?.message||'ошибка Lua'}`);
-      const queries=list(result.commands).filter(row=>row.kind==='query_geometry204'&&!Object.hasOwn(supplied.geometry204,row.key));if(!queries.length)return result;
-      for(const row of queries)supplied.geometry204[row.key]=geometryQuery204(row);
-    }throw Error('Lua: превышен лимит пространственных запросов');
+      const queries=list(result.commands).filter(row=>row.kind==='query_geometry204'&&!Object.hasOwn(geometry,row.key));
+      if(!queries.length)return result;
+      for(const row of queries)geometry[row.key]=geometryQuery204(row);
+      result=undefined;
+    }
+    throw Error('Lua: превышен лимит пространственных запросов');
+  }
+
+  async function checkLuaReactions119(sources,hook,context){
+    const candidates=[];
+    for(let offset=0;offset<sources.length;offset+=4){
+      const group=sources.slice(offset,offset+4);
+      const inputs=group.map(source=>luaHookInput119(source,hook,{...context,caster:source.ownerToken}));
+      let results;
+      if(group.length>1){
+        const {units,objects204}=inputs[0];
+        const checks=group.map((source,index)=>{
+          const {source:snapshot,params,session204}=inputs[index];
+          return {script:source.script,input:{source:snapshot,params,session204}};
+        });
+        // Both IPC requests and worker jobs remain bounded. If the combined
+        // request exceeds a limit or fails, retry each read-only check alone.
+        let response;
+        try{response=await callLua331({mode:'check-batch',hook,input:{units,objects204},checks});}
+        catch{ /* A rejected transport takes the same path as an error reply. */ }
+        if(response?.ok&&Array.isArray(response.checksResult)&&response.checksResult.length===group.length
+            &&response.checksResult.every(result=>typeof result?.ok==='boolean')){
+          results=response.checksResult;
+        }
+        if(turnTiming331){
+          const key=results ? 'luaReactionBatches' : 'luaReactionBatchFallbacks';
+          turnTiming331[key]=(turnTiming331[key]||0)+1;
+          if(results)turnTiming331.luaBatchedReactionChecks=(turnTiming331.luaBatchedReactionChecks||0)+group.length;
+        }
+      }
+      for(let index=0;index<group.length;index++){
+        const source=group[index];
+        // Only checks requesting geometry need another trip. Effects are
+        // applied later, after choosing one of the eligible sources.
+        const result=await runLuaHookInput119(source,hook,'check',inputs[index],results?.[index]);
+        if(result.hasHook&&result.eligible)candidates.push(source);
+      }
+    }
+    return candidates;
   }
 
   function tokenById119(id){return list(Combat.getRuntime()?.tokens).find(row=>String(row.id)===String(id))||null;}
@@ -4499,20 +4547,19 @@
   async function chooseReaction119(hook,context={},state={damage:num(context.damage),effects:[]}){
     if(!inBattle191())return state;if(reactionDepth204>=12)throw Error('Lua: превышена глубина реакций');reactionDepth204++;try{const handled=new Set();
     for(let pass=0;pass<64;pass++){
-      const candidates=[];
       // Checks run in read-only mode. Rebuild the snapshot on the next pass
       // after a selected reaction can change the state.
       let units;
       const readUnits=()=>units??=luaUnitRows119(Combat.getRuntime(),Combat.getScene());
       const sources=await prepareSources228(collectLuaSources(list(Combat.getRuntime()?.tokens).filter(actor=>num(actor.hpCurrent)>0&&!withdrawn194(actor)),
         actor=>scriptSourcesForToken119(actor).filter(source=>source.mode==='reaction')));
-      for(const source of sources){
+      const eligibleSources=sources.filter(source=>{
         const actor=source.ownerToken,id=actor.id;
-        if(context.areaSource323&&source.id===context.areaSource323.id&&source.kind===context.areaSource323.kind&&id===context.areaSource323.ownerId)continue;
-        if(restriction312(actor,'no_reactions')||handled.has(id)||!handlesHook228(source,hook)||(!reactionAvailable195(actor)&&!scripted204(source)))continue;
-        const result=await runLuaSource119(source,hook,{...context,caster:actor,damage:state.damage,readUnits},'check');
-        if(result.hasHook&&result.eligible)candidates.push(source);
-      }
+        if(context.areaSource323&&source.id===context.areaSource323.id&&source.kind===context.areaSource323.kind&&id===context.areaSource323.ownerId)return false;
+        if(restriction312(actor,'no_reactions')||handled.has(id)||!handlesHook228(source,hook)||(!reactionAvailable195(actor)&&!scripted204(source)))return false;
+        return true;
+      });
+      const candidates=await checkLuaReactions119(eligibleSources,hook,{...context,damage:state.damage,readUnits});
       if(!candidates.length)return state;
       const body=`<div class="scene-lua-participants-v119"><b>${html(context.attacker?.name||'—')}</b><span>→</span><b>${html(context.target?.name||'—')}</b></div><div class="scene-lua-reactions-v119">${candidates.map((source,index)=>`<label><input type="radio" name="reaction" value="${index}" ${index===0?'checked':''}/><span><b>${html(source.reactionLabel||source.name)}</b><small>${html(source.ownerToken?.name||'Юнит')} · ${html(source.name)}</small></span></label>`).join('')}</div>`;
       const choice=await combatModal119({title:'Доступна реакция',subtitle:'После применения условия остальных реакций проверяются заново',body,confirm:'ИСПОЛЬЗОВАТЬ РЕАКЦИЮ',decline:'ОТКЛОНИТЬ ОСТАЛЬНЫЕ',read:form=>candidates[Math.max(0,Math.trunc(num(form.elements.reaction?.value,0)))]||null});if(!choice)return state;
