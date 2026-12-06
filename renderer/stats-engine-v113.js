@@ -138,9 +138,24 @@
     return next;
   };
 
+  let projectionEquipment = null;
+  function withProjectionEquipmentCache(project) {
+    const previous = projectionEquipment;
+    projectionEquipment = new Map();
+    try { return project(); }
+    finally { projectionEquipment = previous; }
+  }
+
   function equipment(id) {
     if (!id) return null;
-    try { return normalizeEquipmentItemV2(EQUIPMENT?.[id] || Data?.getItem?.(id) || { id, name:id, type:'gear' }); } catch { return null; }
+    try {
+      const raw = EQUIPMENT?.[id] || Data?.getItem?.(id);
+      const cached = projectionEquipment?.get(id);
+      if (cached && cached.raw === raw) return cached.item;
+      const item = normalizeEquipmentItemV2(raw || { id, name:id, type:'gear' });
+      projectionEquipment?.set(id, { raw, item });
+      return item;
+    } catch { return null; }
   }
 
   function skillById(id) {
@@ -464,7 +479,7 @@
   window.GRPGInventoryV113={layout,weight,canAdd,slotAccepts,setSlot,postChangeValid,item:inventoryItem};
   window.GRPGInventoryV1067={...(window.GRPGInventoryV1067||{}),canAddItem:canAdd,buildLayout:layout,weight};
 
-  window.GRPGStatsV113={equipmentModifierMatches311:(mod,context)=>{const normalized=normalizeModifier(mod);return normalized?scopeMatches(normalized,context):false;},VERSION,PRIMARY,PRIMARY_LABELS,TARGETS,OPS,SCOPES,normalizeModifier,normalizeModifiers,compute,computePlayer:(u,o={})=>compute(u,{...o,kind:'player'}),computeNpc:(u,o={})=>compute(u,{...o,kind:'npc'}),normalizeNpc,weaponAttack,breakdownText,sourceModifiersForEntity};
+  window.GRPGStatsV113={equipmentModifierMatches311:(mod,context)=>{const normalized=normalizeModifier(mod);return normalized?scopeMatches(normalized,context):false;},VERSION,PRIMARY,PRIMARY_LABELS,TARGETS,OPS,SCOPES,normalizeModifier,normalizeModifiers,compute,withProjectionEquipmentCache,computePlayer:(u,o={})=>compute(u,{...o,kind:'player'}),computeNpc:(u,o={})=>compute(u,{...o,kind:'npc'}),normalizeNpc,weaponAttack,breakdownText,sourceModifiersForEntity};
 
   /* Universal modifier editor */
   function targetOptions(selected=''){return `<option value="" ${!selected?'selected':''}>— выберите показатель —</option>`+TARGETS.map(([v,l])=>`<option value="${v}" ${v===selected?'selected':''}>${safe(l)}</option>`).join('');}

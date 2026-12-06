@@ -27,7 +27,7 @@ const html=fs.readFileSync(path.join(root,'renderer/index.html'),'utf8');
 w.document.write(html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,''));
 // Every renderer script is evaluated unmodified, in index.html order, sharing
 // browser-style lexical globals. Only OS/cloud/bootstrap boundaries are mocked.
-for(const m of html.matchAll(/<script src="\.\/([^"?]+)[^"]*"/g))vm.runInContext(fs.readFileSync(path.join(root,'renderer',m[1]),'utf8').replace('// New module is DM-only;', 'window.test312={populateLuaDistances, withDistanceCache:fn=>{operation194={};try{return fn();}finally{operation194=null;}},modifierRows322,removePlayerModifier322,processTimedModifiers122,expire204,resetSession193,ensureSession193,refreshRuntimeSources122,beginCombatTransaction120,finishCombatTransaction120,coverContext312,hexNeighbours108,nearestHexNode108,updatePlayerHp105,centerOf,setConditionV138,createEquipmentUnit105,actualShot312,startWeaponAction312,beginShot312,local,applyStore,collectStoreFromRuntime,entityForToken,itemRuntimeStateV138,incomingDefense119,refreshEquipment311,movementState198,rollEvents225,requestAttackRolls119,applyLuaCommands119,runInteractiveLuaHookV138,runAutomaticHooks119,emit204,damageStages312,applyAbsorptionV138,applyHit199,wearArmorFromBlast093,routeMove312,setGrapple312,releaseGrapple312,conditionStateV138,reactionAvailable195,resources204,epochContext204,magazineState118,writeMagazineState118,disarm312,sensorDetection312,sensorSnapshot312,sharedDetection312,performLuaStandardAttackV138,startOwnTurn199,fitTokenToHex107,canCombatAct129,deviceContext312};\n// New module is DM-only;'),context,{filename:m[1]});
+for(const m of html.matchAll(/<script src="\.\/([^"?]+)[^"]*"/g))vm.runInContext(fs.readFileSync(path.join(root,'renderer',m[1]),'utf8').replace('// New module is DM-only;', 'window.test312={luaNativeEquipment,populateLuaDistances, withDistanceCache:fn=>{operation194={};try{return fn();}finally{operation194=null;}},modifierRows322,removePlayerModifier322,processTimedModifiers122,expire204,resetSession193,ensureSession193,refreshRuntimeSources122,beginCombatTransaction120,finishCombatTransaction120,coverContext312,hexNeighbours108,nearestHexNode108,updatePlayerHp105,centerOf,setConditionV138,createEquipmentUnit105,actualShot312,startWeaponAction312,beginShot312,local,applyStore,collectStoreFromRuntime,entityForToken,itemRuntimeStateV138,incomingDefense119,refreshEquipment311,movementState198,rollEvents225,requestAttackRolls119,applyLuaCommands119,runInteractiveLuaHookV138,runAutomaticHooks119,emit204,damageStages312,applyAbsorptionV138,applyHit199,wearArmorFromBlast093,routeMove312,setGrapple312,releaseGrapple312,conditionStateV138,reactionAvailable195,resources204,epochContext204,magazineState118,writeMagazineState118,disarm312,sensorDetection312,sensorSnapshot312,sharedDetection312,performLuaStandardAttackV138,startOwnTurn199,fitTokenToHex107,canCombatAct129,deviceContext312};\n// New module is DM-only;'),context,{filename:m[1]});
 const {CombatLuaPool331}=await import('../combat-lua-pool-v331.cjs');
 const pool=new CombatLuaPool331(path.join(root,'lua-sandbox-worker.cjs'));
 const timings=[];w.electronAPI.debugLog=async(label,payload)=>{if(label==='COMBAT_TURN_TIMING')timings.push(JSON.parse(JSON.stringify(payload)));};
@@ -74,6 +74,27 @@ try{
  // The scene contains non-acting objects as well as the two initiative actors.
  run(`for(let i=0;i<22;i++)Combat.getRuntime().tokens.push({id:'extra-'+i,name:'Fixture '+i,x:i,y:2,w:1,h:1,hpCurrent:0,hpMax:1})`);
  assert.equal(run('Combat.getRuntime().tokens.length'),24);
+ // Native equipment reuse must preserve old snapshots and invalidate state
+ // that the next Lua hook may observe.
+ run(`(() => {
+  const api=window.GRPGEquipmentStatsV311, test=test312;
+  const token={id:'equipment-cache-test'}, item={id:'test-armor',type:'armor',durabilityMax:10,
+    modifiers:[{target:'armor_class',op:'add',value:4,condition:'has_skill',conditionValue:'trained'}]};
+  const entity={skills:['trained']};
+  const read=()=>test.luaNativeEquipment(token,'armor',item,entity);
+  const baseline=JSON.stringify(read());
+  test.withDistanceCache(()=>{
+   const first=read();
+   if(JSON.stringify(first)!==baseline||first!==read())throw Error('Native equipment was not reused');
+   entity.skills=[];
+   if(read().effectiveStats.armorClass!==0)throw Error('Skill condition is stale');
+   entity.skills=['trained'];
+   const copy=test.itemRuntimeStateV138(token,item,'armor');
+   copy.durability=0;
+   if(read().effectiveStats.armorClass!==0)throw Error('Broken armor is stale');
+   if(JSON.stringify(first)!==baseline)throw Error('Earlier projection was mutated');
+  });
+ })()`);
  const rt=()=>run('Combat.getRuntime()');
  await drive(run('Combat.nextTurn()'));
  assert.equal(rt().turnIndex,1);assert.equal(rt().tokens[1].hpCurrent,9);
