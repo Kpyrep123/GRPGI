@@ -1107,7 +1107,21 @@
   function injuryDisadvantage129(token={}){return Trauma195.effects(token).disadvantage;}
   function injurySpeed129(base,token={}){return Trauma195.speed(base,token);}
   function reactionBlocked195(token={}){return Trauma195.effects(token).noReaction||restriction312(token,'no_reactions');}
-  function reactionAvailable195(token={}){if(isControlledDevice200(token))return false;const state=conditionStateV138(token);return num(token.hpCurrent)>0&&(resources204(token).reaction?resources204(token).reaction.value>0:!token.reactionUsedV119)&&token.reactionWithheld204!==Lua204.epoch('turn',epochContext204(token))&&!reactionBlocked195(token)&&!withdrawn194(token)&&!state.unconscious&&!state.dying&&!state.stunned;}
+  function reactionAvailable195(token={}){
+    if(isControlledDevice200(token))return false;
+    const conditions=conditionStateV138(token);
+    if(num(token.hpCurrent)<=0)return false;
+    const epoch=epochContext204(token),reaction=resources204(token,epoch).reaction;
+    const eligible=reactionEligible195(token,conditions,reactionBlocked195(token),withdrawn194(token));
+    return eligible&&reactionReady195(token,reaction,epoch);
+  }
+  function reactionEligible195(token,conditions,blocked,withdrawn){
+    return num(token.hpCurrent)>0&&!blocked&&!withdrawn&&!conditions.unconscious&&!conditions.dying&&!conditions.stunned;
+  }
+  function reactionReady195(token,reaction,epoch){
+    return (reaction ? reaction.value>0 : !token.reactionUsedV119)
+      &&token.reactionWithheld204!==Lua204.epoch('turn',epoch);
+  }
   function heavyBlocked195(token={}){return Trauma195.effects(token).noHeavyWeapon;}
   function initiativeBonus195(token={}){return num(token.initiativeBonus,token.initiative)-checkPenalty199(token)+(helpFor229(token,'initiative')?.bonus||0);}
   function recordInitiative229(token,roll){
@@ -1923,21 +1937,45 @@
     for(let i=1;i<=steps;i++){const t=i/steps,x=a.x+(b.x-a.x)*t,y=a.y+(b.y-a.y)*t;if(movementBlockedAt(scene,x,y,ignoreTokenId,clearance,false,passingAllies229,pathContext))return true;}
     return false;
   }
-  function sightBlockedAt105(scene,x,y,ignoreIds,runtime,thinkerZones){
+  function sightBlockers105(scene,runtime=Combat.getRuntime(scene.id)){
+    return {
+      assets:list(scene.assets).filter(asset=>{
+        const type=normalizeCoverType120(asset.coverType);
+        return type==='total' ? !asset.coverPenetrable : Boolean(asset.blockSight);
+      }),
+      zones:list(scene.templates).filter(zone=>{
+        const type=normalizeCoverType120(zone.coverType);
+        return type==='total' ? !zone.coverPenetrable : Boolean(zone.blockSight)&&type==='none';
+      }),
+      thinkers:thinkerZoneModels125(runtime,scene).filter(zone=>zone.blockSight&&!zone.allowVision),
+      tokens:list(runtime?.tokens).filter(token=>token.blockSight)
+    };
+  }
+  function sightBlockedAt105(x,y,ignoreIds,blockers){
     const p={x,y};
-    for(const asset of list(scene.assets)){const type=normalizeCoverType120(asset.coverType),blocks=type==='total'?!asset.coverPenetrable:Boolean(asset.blockSight);if(!blocks)continue;if(pointInAssetAlpha110(asset,x,y,0))return true;}
-    for(const zone of list(scene.templates)){const type=normalizeCoverType120(zone.coverType),blocks=type==='total'?!zone.coverPenetrable:Boolean(zone.blockSight)&&type==='none';if(!blocks)continue;if(zone.shape==='wall'&&zone.points?.length>1){for(let i=1;i<zone.points.length;i++)if(pointSegmentDistance(p,zone.points[i-1],zone.points[i])<=Math.max(.05,num(zone.thickness,.18)))return true;}else if(zone.shape==='polygon'&&zone.points?.length>2){if(pointInPolygon(p,zone.points))return true;}else if(x>=num(zone.x)&&x<=num(zone.x)+num(zone.w,1)&&y>=num(zone.y)&&y<=num(zone.y)+num(zone.h,1))return true;}
-    for(const zone of thinkerZones){if(!zone.blockSight||zone.allowVision)continue;if(pointInPolygon(p,zone.points))return true;}
-    for(const token of list(runtime?.tokens)){if(ignoreIds.has(token.id)||!token.blockSight)continue;if(token.footprintV184?window.GRPGUnitSizeV184.contains(token,x,y):x>=num(token.x)&&x<=num(token.x)+num(token.w,1)&&y>=num(token.y)&&y<=num(token.y)+num(token.h,1))return true;}
+    for(const asset of blockers.assets)if(pointInAssetAlpha110(asset,x,y,0))return true;
+    for(const zone of blockers.zones){
+      if(zone.shape==='wall'&&zone.points?.length>1){
+        for(let i=1;i<zone.points.length;i++)if(pointSegmentDistance(p,zone.points[i-1],zone.points[i])<=Math.max(.05,num(zone.thickness,.18)))return true;
+      }else if(zone.shape==='polygon'&&zone.points?.length>2){
+        if(pointInPolygon(p,zone.points))return true;
+      }else if(x>=num(zone.x)&&x<=num(zone.x)+num(zone.w,1)&&y>=num(zone.y)&&y<=num(zone.y)+num(zone.h,1))return true;
+    }
+    for(const zone of blockers.thinkers)if(pointInPolygon(p,zone.points))return true;
+    for(const token of blockers.tokens){
+      if(ignoreIds.has(token.id))continue;
+      if(token.footprintV184?window.GRPGUnitSizeV184.contains(token,x,y):x>=num(token.x)&&x<=num(token.x)+num(token.w,1)&&y>=num(token.y)&&y<=num(token.y)+num(token.h,1))return true;
+    }
     return false;
   }
-  function sightSegmentBlocked105(scene,a,b,ignoreIds=[]){
+  function sightSegmentBlocked105(scene,a,b,ignoreIds=[],readBlockers){
     if(window.GRPGCombatVisionV225.elevationBlocksSight(scene,a,b))return true;
-    const ids=new Set(ignoreIds),runtime=Combat.getRuntime(scene.id),thinkerZones=thinkerZoneModels125(runtime,scene);
-    const steps=Math.max(2,Math.ceil(dist(a,b)/.08));
+    const blockers=readBlockers ? readBlockers() : sightBlockers105(scene);
+    if(!blockers.assets.length&&!blockers.zones.length&&!blockers.thinkers.length&&!blockers.tokens.length)return false;
+    const ids=new Set(ignoreIds),steps=Math.max(2,Math.ceil(dist(a,b)/.08));
     for(let i=1;i<steps;i++){
       const t=i/steps;
-      if(sightBlockedAt105(scene,a.x+(b.x-a.x)*t,a.y+(b.y-a.y)*t,ids,runtime,thinkerZones))return true;
+      if(sightBlockedAt105(a.x+(b.x-a.x)*t,a.y+(b.y-a.y)*t,ids,blockers))return true;
     }
     return false;
   }
@@ -3482,8 +3520,8 @@
   }
   function thinkerMarkup125(thinker,scene){return `<svg class="scene-zone-vector-wrap-v104" viewBox="0 0 ${scene.width} ${scene.height}" preserveAspectRatio="none"><polygon class="scene-polygon-v104 scene-thinker-v125" points="${list(thinker.points).map(p=>`${p.x},${p.y}`).join(' ')}" style="pointer-events:none;--zone-color:${html(thinker.color)}"><title>${html(thinker.label)}</title></polygon></svg>`;}
   const Lua204=window.GRPGCombatLuaV204,policyCache204=new Map();
-  function epochContext204(unit){const session=local.store?.session193||{},runtime=Combat.getRuntime();return{sceneId:session.narrativeId||Combat.getScene()?.id,battleId:session.battleId||'',round:runtime?.round||1,turn:unit?.ownTurnV199||0,unitId:unit?.id||''};}
-  function resources204(unit){const rows=unit.luaResources204||={},ctx=epochContext204(unit),out={};for(const id of Object.keys(rows))out[id]=Lua204.resource(rows,id,ctx);return out;}
+  function epochContext204(unit,runtime=Combat.getRuntime(),scene){const session=local.store?.session193||{};return{sceneId:session.narrativeId||(scene||Combat.getScene())?.id,battleId:session.battleId||'',round:runtime?.round||1,turn:unit?.ownTurnV199||0,unitId:unit?.id||''};}
+  function resources204(unit,ctx=epochContext204(unit)){const rows=unit.luaResources204||={},out={};for(const id of Object.keys(rows))out[id]=Lua204.resource(rows,id,ctx);return out;}
   function spendReaction204(unit){if(resources204(unit).reaction)Lua204.spend(unit.luaResources204,'reaction',1,epochContext204(unit));else unit.reactionUsedV119=true;}
   function scripted204(source){return source?.costMode204==='scripted'||source?.raw?.luaCostMode==='scripted';}
   async function policy204(source){
@@ -3674,12 +3712,42 @@
   function sensorDefinitions312(drone){
     const defs=[{id:'visual',range:tokenVisionCells(drone,Combat.getScene())},...list(equipmentItem105(drone.equipmentItemId)?.combatSensors),...Object.values(drone.luaCombat312?.sensors||{})];return [...new Map(defs.map(sensor=>[sensor.id,sensor])).values()];
   }
-  function sensorDetection312(drone,target,sensorId='visual'){
-    const sensor=drone&&sensorDefinitions312(drone).find(row=>row.id===sensorId),range=Math.max(0,num(sensor?.range));
-    const detected=Boolean(drone&&target&&isDroneToken129(drone)&&sensor&&droneLinkState129(drone).ok&&num(drone.hpCurrent)>0&&num(target.hpCurrent)>0&&(!target.hidden||sensor.revealsHidden===true)&&(!coverBetween120(Combat.getScene(),centerOf(drone),centerOf(target),true).concealment||sensor.ignoreConcealment===true)&&window.GRPGUnitSizeV184.distance(drone,target)<=range&&!sightSegmentBlocked105(Combat.getScene(),centerOf(drone),centerOf(target),[drone.id,target.id]));
+  // The target's geometry is independent of the sensor. Build it lazily:
+  // dead, hidden and out-of-range targets need no cover or sight checks.
+  function sensorTargetGeometry312(scene,drone,target,readBlockers){
+    let distance,concealment,blocked;
+    return {
+      distance:()=>distance??=window.GRPGUnitSizeV184.distance(drone,target),
+      concealed:()=>concealment??=Boolean(coverBetween120(scene,centerOf(drone),centerOf(target),true).concealment),
+      blocked:()=>blocked??=sightSegmentBlocked105(scene,centerOf(drone),centerOf(target),[drone.id,target.id],readBlockers)
+    };
+  }
+  function sensorResult312(drone,target,sensorId,sensor,linked,geometry){
+    const range=Math.max(0,num(sensor?.range));
+    const detected=Boolean(sensor&&linked&&num(drone?.hpCurrent)>0&&num(target?.hpCurrent)>0
+      &&(!target.hidden||sensor.revealsHidden===true)&&geometry.distance()<=range
+      &&(sensor.ignoreConcealment===true||!geometry.concealed())&&!geometry.blocked());
     return {detected,droneId:drone?.id||'',targetId:target?.id||'',sensorId,range};
   }
-  function sensorSnapshot312(unit){if(!isDroneToken129(unit))return{};return Object.fromEntries(sensorDefinitions312(unit).map(sensor=>[sensor.id,Object.fromEntries(list(Combat.getRuntime()?.tokens).map(target=>[target.id,sensorDetection312(unit,target,sensor.id)]))]));}
+  function sensorDetection312(drone,target,sensorId='visual'){
+    const scene=Combat.getScene();
+    const sensor=drone&&sensorDefinitions312(drone).find(row=>row.id===sensorId);
+    const linked=Boolean(drone&&target&&sensor&&isDroneToken129(drone)&&droneLinkState129(drone,undefined,scene).ok);
+    return sensorResult312(drone,target,sensorId,sensor,linked,sensorTargetGeometry312(scene,drone,target));
+  }
+  function sensorSnapshot312(unit,runtime=Combat.getRuntime(),scene=Combat.getScene(),linked=undefined){
+    if(!isDroneToken129(unit))return{};
+    const sensors=sensorDefinitions312(unit);
+    // Each Lua snapshot observes current operator, positions and obstacles.
+    // Reuse link and target geometry only within this synchronous snapshot.
+    const connected=linked??droneLinkState129(unit,undefined,scene).ok;
+    let blockers;
+    const readBlockers=()=>blockers??=sightBlockers105(scene,runtime);
+    const targets=list(runtime?.tokens).map(target=>({target,geometry:sensorTargetGeometry312(scene,unit,target,readBlockers)}));
+    return Object.fromEntries(sensors.map(sensor=>[sensor.id,Object.fromEntries(targets.map(({target,geometry})=>
+      [target.id,sensorResult312(unit,target,sensor.id,sensor,connected,geometry)]
+    ))]));
+  }
   function sharedDetection312(ally,target){return target&&list(ally.luaCombat312?.shares).some(row=>row.targetId===target.id&&row.uses>0&&sensorDetection312(tokenById119(row.droneId),target,row.sensorId).detected);}
   async function disarm312(unit,slot){
     const entry=equippedEntryV138(unit,slot);if(!entry||entry.item.type!=='weapon')throw Error('Disarm: в слоте нет оружия');
@@ -4015,7 +4083,7 @@
   }
 
   function buildLuaUnitRows(runtime,scene){
-    const tokens=list(runtime?.tokens);
+    const tokens=list(runtime?.tokens),combat=inBattle191(scene);
     // Keep the cache only for this action. Reloading the world replaces the
     // definitions, and the next action starts with a new cache.
     const operation=operation194;
@@ -4057,33 +4125,45 @@
       }
       const {stats,inventory,equipped,itemIds,trained,abilities,movementTotal}=projection;
       const movementSpent=Math.max(0,num(token.movedThisTurn));
-      const detections312=sensorSnapshot312(token);
+      let detections312={},droneShareVision=false;
+      if(isDroneToken129(token)){
+        detections312=timedSync331('luaSensorSnapshotMs',()=>{
+          const linked=droneLinkState129(token,undefined,scene).ok;
+          droneShareVision=Boolean(token.sharesVisionWithPlayers&&linked);
+          return sensorSnapshot312(token,runtime,scene,linked);
+        });
+      }
       // Maximum device actions depend on stats. The remaining uses still
       // come from the live resource and turn epoch in droneActions225.
       if(key!==null&&projection.droneCapacity===undefined){
         projection.droneCapacity=timedSync331('luaDroneCapacityMs',()=>droneActionCapacity225(token));
       }
-      return {
-        combat312:clone(Runtime312.state(token)),ownTurn312:num(token.ownTurnV199),
-        detections312,droneActions225:droneActions225(token,projection.droneCapacity),
-        droneActionsMax225:Math.max(0,num(token.droneActions)),droneShareVision225:droneShareVision225(token),
-        resources204:resources204(token),modifierData204:clone(list(token.timedModifiersV122)),
-        operatorId204:String(token.operatorTokenIdV129||''),reactionDebt204:num(token.reactionDebt204),
-        withdrawn204:withdrawn194(token),injuryPoints:Trauma195.ensure(token).injuryPoints,
-        injuryDegree:injurySeverity129(token),checkPenalty:checkPenalty199(token),
-        checkDisadvantage:injuryDisadvantage129(token),heavyWeaponRestricted:heavyBlocked195(token),
-        id:String(token.id),name:String(token.name||token.id),kind:token.playerId?'player':token.npcId?'npc':'unit',
-        teamId:String(token.teamId||token.factionId||(token.playerId?'players':token.npcId?'npcs':token.type||'units')),
-        hpCurrent:num(token.hpCurrent),hpMax:num(token.hpMax),x:centerOf(token).x,y:centerOf(token).y,
-        stats,abilities,trained,items:itemIds,inventory,equipped,
-        modifiers:list(token.timedModifiersV122).map(row=>String(row.id)),
-        reactionEligible204:num(token.hpCurrent)>0&&!reactionBlocked195(token)&&!withdrawn194(token)
-          &&!conditionStateV138(token).stunned&&!conditionStateV138(token).unconscious
-          &&!conditionStateV138(token).dying&&!isControlledDevice200(token),
-        actionAvailable:!actionSpent191(token)&&canCombatAct129(token),reactionAvailable:reactionAvailable195(token),
-        movementSpent,movementRemaining:Math.max(0,movementTotal-movementSpent),
-        conditions:{...clone(conditionStateV138(token))},movementMode:String(token.movementModeV138||'ground'),distances:{}
-      };
+      return timedSync331('luaLiveUnitFieldsMs',()=>{
+        const conditions=conditionStateV138(token),epoch=epochContext204(token,runtime,scene),resources=resources204(token,epoch);
+        const trauma=Trauma195.ensure(token),injury=Trauma195.effects(trauma.degree);
+        const withdrawn=combat&&memberOut194(token),position=centerOf(token);
+        const reactionEligible=!isControlledDevice200(token)
+          &&reactionEligible195(token,conditions,injury.noReaction||restriction312(token,'no_reactions'),withdrawn);
+        return {
+          combat312:clone(Runtime312.state(token)),ownTurn312:num(token.ownTurnV199),
+          detections312,droneActions225:droneActions225(token,projection.droneCapacity),
+          droneActionsMax225:Math.max(0,num(token.droneActions)),droneShareVision225:droneShareVision,
+          resources204:resources,modifierData204:clone(list(token.timedModifiersV122)),
+          operatorId204:String(token.operatorTokenIdV129||''),reactionDebt204:num(token.reactionDebt204),
+          withdrawn204:withdrawn,injuryPoints:trauma.injuryPoints,
+          injuryDegree:trauma.degree,checkPenalty:injury.checkPenalty,
+          checkDisadvantage:injury.disadvantage,heavyWeaponRestricted:injury.noHeavyWeapon,
+          id:String(token.id),name:String(token.name||token.id),kind:token.playerId?'player':token.npcId?'npc':'unit',
+          teamId:String(token.teamId||token.factionId||(token.playerId?'players':token.npcId?'npcs':token.type||'units')),
+          hpCurrent:num(token.hpCurrent),hpMax:num(token.hpMax),x:position.x,y:position.y,
+          stats,abilities,trained,items:itemIds,inventory,equipped,
+          modifiers:list(token.timedModifiersV122).map(row=>String(row.id)),
+          reactionEligible204:reactionEligible,actionAvailable:!(combat&&token.actionUsed)&&canCombatAct129(token),
+          reactionAvailable:reactionEligible&&reactionReady195(token,resources.reaction,epoch),
+          movementSpent,movementRemaining:Math.max(0,movementTotal-movementSpent),
+          conditions:{...conditions},movementMode:String(token.movementModeV138||'ground'),distances:{}
+        };
+      });
     }));
     timedSync331('luaDistancesMs', () => populateLuaDistances(rows,tokens,scene));
     return rows;

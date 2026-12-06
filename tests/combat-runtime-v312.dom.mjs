@@ -146,11 +146,24 @@ try{
  // Sensor sharing is tied to an actual device and is invalidated by physical walls.
  const drone=a.createEquipmentUnit105('drone');drone.id='sensor-device312';drone.operatorTokenIdV129=p().id;run('Combat.getRuntime().tokens').push(drone);a.fitTokenToHex107(drone,run('Combat.getScene()'),{x:a.centerOf(p()).x-1,y:a.centerOf(p()).y});a.fitTokenToHex107(q(),run('Combat.getScene()'),{x:a.centerOf(p()).x+3,y:a.centerOf(p()).y});q().hidden=true;
  assert.equal(a.sensorDetection312(drone,q(),'thermal').detected,true);assert.equal(a.sensorDetection312(drone,q(),'visual').detected,false);
+ const targets=run('Combat.getRuntime().tokens');
+ const vision=w.GRPGCombatVisionV225,originalRay=vision.elevationBlocksSight;
+ const rays=[];
+ vision.elevationBlocksSight=(scene,from,to)=>{rays.push(JSON.stringify([from,to]));return originalRay(scene,from,to);};
+ let snapshot;
+ try{snapshot=a.sensorSnapshot312(drone);}finally{vision.elevationBlocksSight=originalRay;}
+ for(const sensor of ['visual','thermal'])for(const target of targets){
+  assert.deepEqual(snapshot[sensor][target.id],a.sensorDetection312(drone,target,sensor));
+ }
+ assert(rays.length<=targets.length+1,'one link and at most one sight ray per target');
+ drone.linkJammedV129=true;
+ assert.equal(a.sensorSnapshot312(drone).thermal[q().id].detected,false,'the next snapshot reads a jammed link');
+ drone.linkJammedV129=false;
  await execute("ShareSensorDetection(GetUnits()[3],GetUnits()[2],self:GetCaster(),{sensor='thermal',shots=2})");assert.equal(a.sharedDetection312(p(),q()),true);
  const share=R.state(p()).shares[0],fakeWeapon=run("Data.getItem('gun')");a.startWeaponAction312(p(),fakeWeapon,{mode:'single'});a.beginShot312(p(),fakeWeapon,p().weaponAction312,1);a.actualShot312(p(),{target:q()});a.actualShot312(p(),{target:q()});assert.equal(share.uses,1,'replayed confirmation does not consume another shared shot');
  run('Combat.getScene().assets').push(run("normalizeCombatAsset({id:'sensor-wall',x:8,y:0,w:1,h:20,blockSight:true,blockMovement:true,coverType:'total'})"));
  // Place the wall between the linked sensor and the target at known coordinates.
- const wall=run("Combat.getScene().assets.find(row=>row.id==='sensor-wall')");wall.x=(a.centerOf(drone).x+a.centerOf(q()).x)/2;assert.equal(a.sharedDetection312(p(),q()),false,'information never bypasses walls');run("Combat.getScene().assets=Combat.getScene().assets.filter(row=>row.id!=='sensor-wall')");
+ const wall=run("Combat.getScene().assets.find(row=>row.id==='sensor-wall')");wall.x=(a.centerOf(drone).x+a.centerOf(q()).x)/2;assert.equal(a.sharedDetection312(p(),q()),false,'information never bypasses walls');assert.equal(a.sensorSnapshot312(drone).thermal[q().id].detected,false,'the next snapshot reads new blockers');run("Combat.getScene().assets=Combat.getScene().assets.filter(row=>row.id!=='sensor-wall')");
  // The complex command uses the existing operator ledger, and replay cannot issue it twice.
  p().actionUsed=false;run("App.state.users.p.modifiers.push({target:'drone_actions',op:'add',value:1})");
  await execute("CommandDevice(self:GetCaster(),GetUnits()[3],{operation='none'})",p(),{eventId204:'device-command312'});const issued=JSON.stringify(p().droneControlV200);
