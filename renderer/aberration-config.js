@@ -114,6 +114,7 @@
         return types.map(type=>resolve(row.id+(type?':'+type:''),settings().variants)).filter(validEffect);
       });
     },
+    projectionKey() { return JSON.stringify(settings().variants); },
     effects(ids) {
       const overrides=settings().variants;
       return (ids||[]).map(id=>resolve(id,overrides)).filter(validEffect);
