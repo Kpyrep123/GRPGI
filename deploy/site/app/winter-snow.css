@@ -1,0 +1,26 @@
+.winter-snow {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+  color: rgba(202, 172, 122, .49);
+  color: color-mix(in srgb, var(--web-galaxy-inspector-border, rgba(183, 146, 84, .4)), white 14%);
+}
+
+.winter-snow-flake {
+  position: absolute;
+  top: 0;
+  transform: translateY(-24px);
+  line-height: 1;
+}
+
+.winter-snow-flake > span {
+  display: block;
+  font-family: "Segoe UI Symbol", "DejaVu Sans", sans-serif;
+}
+
+@media (prefers-reduced-motion: reduce), (forced-colors: active) {
+  .winter-snow { display: none; }
+}
