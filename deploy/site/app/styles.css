@@ -8,6 +8,7 @@
   --text: #e8eef8;
   --muted: #8ba0b2;
   --accent: #7df9ff;
+  --web-galaxy-inspector-border: rgba(125,249,255,.22);
   --ok: #69f0ae;
   --warn: #ffd166;
   --err: #ff7b72;
@@ -991,7 +992,7 @@ select.input option { background: #0a1220; color: #effcff; }
 .web-galaxy-inspector {
   overflow: auto;
   padding: 18px;
-  border: 1px solid rgba(125,249,255,.22);
+  border: 1px solid var(--web-galaxy-inspector-border);
   border-radius: 20px;
   background: linear-gradient(180deg, rgba(9,16,27,.94), rgba(5,10,17,.98));
   box-shadow: var(--shadow);
@@ -1199,9 +1200,10 @@ html[data-era-theme="technological"] .bottom-nav.desktop-dock { border-radius:28
 html[data-era-theme="technological"] .nav-btn { border-radius:18px; }
 html[data-era-theme="technological"] .nav-btn:hover { background:linear-gradient(180deg,#89aebe,#6385a0);color:#06111a;box-shadow:0 12px 26px rgba(30,68,96,.20); }
 html[data-era-theme="technological"] .nav-btn.active { background:radial-gradient(circle at 50% 0,rgba(111,159,190,.23),rgba(65,105,138,.10));border-color:rgba(111,164,197,.34);color:#e0edf4; }
+html[data-era-theme="technological"] { --web-galaxy-inspector-border: rgba(103,158,194,.21); }
 html[data-era-theme="technological"] .web-galaxy-stage,
 html[data-era-theme="technological"] .web-galaxy-inspector,
-html[data-era-theme="technological"] .web-galaxy-tooltip { border-radius:22px;border-color:rgba(103,158,194,.21);background:rgba(7,17,27,.80);box-shadow:inset 0 1px rgba(213,244,255,.07),0 18px 50px rgba(0,5,17,.48); }
+html[data-era-theme="technological"] .web-galaxy-tooltip { border-radius:22px;border-color:var(--web-galaxy-inspector-border);background:rgba(7,17,27,.80);box-shadow:inset 0 1px rgba(213,244,255,.07),0 18px 50px rgba(0,5,17,.48); }
 
 /* INDUSTRIAL — rough blackened steel, recessed fields and amber instrumentation. */
 html[data-era-theme="industrial"] {
@@ -1229,9 +1231,10 @@ html[data-era-theme="industrial"] .chat-bubble {
 }
 html[data-era-theme="industrial"] .topbar,
 html[data-era-theme="industrial"] .bottom-nav { border-radius:9px; }
+html[data-era-theme="industrial"] { --web-galaxy-inspector-border: #514a40; }
 html[data-era-theme="industrial"] .web-galaxy-stage,
 html[data-era-theme="industrial"] .web-galaxy-inspector,
-html[data-era-theme="industrial"] .web-galaxy-tooltip { border-radius:8px;border-color:#514a40;background:rgba(17,18,18,.88); }
+html[data-era-theme="industrial"] .web-galaxy-tooltip { border-radius:8px;border-color:var(--web-galaxy-inspector-border);background:rgba(17,18,18,.88); }
 
 /* MEDIEVAL — tactile parchment and wood without requiring dedicated assets. */
 html[data-era-theme="medieval"] {
@@ -1257,9 +1260,10 @@ html[data-era-theme="medieval"] .chat-bubble {
   background:radial-gradient(circle at 14% 12%,rgba(255,248,214,.18),transparent 28%),repeating-linear-gradient(4deg,rgba(92,54,27,.026) 0 1px,transparent 1px 5px),linear-gradient(180deg,rgba(238,216,171,.96),rgba(203,169,111,.97));
   border:1px solid #71431f;box-shadow:inset 0 1px 0 rgba(255,247,215,.48),inset 0 0 0 3px rgba(115,70,32,.10),inset 0 -9px 18px rgba(92,52,24,.09),0 23px 64px rgba(31,12,4,.52);
 }
+html[data-era-theme="medieval"] { --web-galaxy-inspector-border: #7c4e26; }
 html[data-era-theme="medieval"] .web-galaxy-stage,
 html[data-era-theme="medieval"] .web-galaxy-inspector,
-html[data-era-theme="medieval"] .web-galaxy-tooltip { border-radius:8px;border-color:#7c4e26;background:rgba(66,40,20,.84);color:#f0d9ad; }
+html[data-era-theme="medieval"] .web-galaxy-tooltip { border-radius:8px;border-color:var(--web-galaxy-inspector-border);background:rgba(66,40,20,.84);color:#f0d9ad; }
 
 @media (max-width:900px) {
   html[data-era-theme] .bottom-nav.desktop-dock { bottom:8px !important; }
