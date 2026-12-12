@@ -552,7 +552,7 @@
     if(command==='transfer'){
       if(activeMap193())return;
       const newUnits=runtime.tokens.filter(t=>!session.participants[Session193.identity(t,scene.id)]&&num(t.hpCurrent)>0&&!isControlledDevice200(t)&&!memberOut194(t));
-      const rolls=await combatModal119({title:'Перенести игровую сцену',subtitle:'Сохраняются текущий ход, раунд, расходы и состояния. Отсутствующих участников можно разместить позже. Показ игрокам переключается отдельно.',body:`<p>Из «${html(COMBAT_SCENES[session.activeMapId]?.name)}» в «${html(scene.name)}».</p>${session.started?newUnits.map((t,i)=>`<label class="field">Новый участник: ${html(t.name)} · d20 инициативы<input class="input" type="number" required min="1" max="20" name="join193_${i}"/></label>`).join(''):''}`,confirm:'ПЕРЕНЕСТИ',decline:'ОТМЕНИТЬ',read:form=>session.started?newUnits.map((t,i)=>Number(form.elements['join193_'+i].value)):[]});
+      const rolls=await combatModal119({automatic:session.started?npcFields(newUnits.map(unit=>({unit})),newUnits.map((_,i)=>'join193_'+i)):{},title:'Перенести игровую сцену',subtitle:'Сохраняются текущий ход, раунд, расходы и состояния. Отсутствующих участников можно разместить позже. Показ игрокам переключается отдельно.',body:`<p>Из «${html(COMBAT_SCENES[session.activeMapId]?.name)}» в «${html(scene.name)}».</p>${session.started?newUnits.map((t,i)=>`<label class="field">Новый участник: ${html(t.name)} · d20 инициативы<input class="input" type="number" required min="1" max="20" name="join193_${i}"/></label>`).join(''):''}`,confirm:'ПЕРЕНЕСТИ',decline:'ОТМЕНИТЬ',read:form=>session.started?newUnits.map((t,i)=>Number(form.elements['join193_'+i].value)):[]});
       if(!rolls)return;const backup=clone(collectStoreFromRuntime());
       try{
         newUnits.forEach((t,i)=>{if(session.started){recordInitiative229(t,num(rolls[i]));t.initiativeOverrideV147=true;t.initiativeBattle193=session.battleId;}});
@@ -567,7 +567,7 @@
     }
     if(command==='battle'){
       const units=runtime.tokens.filter(t=>num(t.hpCurrent)>0&&!isControlledDevice200(t)&&!memberOut194(t));if(!units.length){Toast.show('Добавьте участников боя','info');return;}
-      const rolls=await combatModal119({initiativeBatch312:true,rolls225:units.map(unit=>({unit,type:'initiative',attribute:'will',purpose:'initiative',bonus:initiativeBonus195(unit)})),rollValue225:(value,index)=>value[index],title:'Новый бой',subtitle:'Новая инициатива и бюджеты хода. Реальные ресурсы сохраняются. Введите физические d20; бонус участника прибавляется автоматически.',body:units.map((t,i)=>`<label class="field">${html(t.name)} · бонус ${initiativeBonus195(t)}<input class="input" type="number" min="1" max="20" required name="initiative191_${i}"/></label>`).join(''),confirm:'НАЧАТЬ НОВЫЙ БОЙ',decline:'ОТМЕНИТЬ',read:form=>units.map((t,i)=>Number(form.elements['initiative191_'+i].value))});
+      const rolls=await combatModal119({initiativeBatch312:true,rolls225:units.map(unit=>({unit,type:'initiative',attribute:'will',purpose:'initiative',bonus:initiativeBonus195(unit)})),rollValue225:(value,index)=>value[index],title:'Новый бой',subtitle:'Новая инициатива и бюджеты хода. Реальные ресурсы сохраняются. Введите d20 игроков. НПС бросают автоматически; бонус участника прибавляется автоматически.',body:units.map((t,i)=>`<label class="field">${html(t.name)} · бонус ${initiativeBonus195(t)}<input class="input" type="number" min="1" max="20" required name="initiative191_${i}"/></label>`).join(''),confirm:'НАЧАТЬ НОВЫЙ БОЙ',decline:'ОТМЕНИТЬ',read:form=>units.map((t,i)=>Number(form.elements['initiative191_'+i].value))});
       if(!rolls)return;const backup=clone(collectStoreFromRuntime());
       try{resetSession193('battle');units.forEach((t,i)=>{recordInitiative229(t,num(rolls[i]));t.initiativeOverrideV147=true;t.initiativeBattle193=session.battleId;t.reactionUsedV119=false;});Combat.syncInitiative(scene.id,true);await checkpointCombat120('Новый бой',false);}catch(error){if(!recovery194)applyStore(backup);throw error;}
       await lifecycle204('OnBattleStart');const first=Combat.getCurrentTurnToken();if(first){startOwnTurn199(first);Combat.selectedObject={kind:'token',id:first.id};const effects={damage:0,effects:[]};await processCriticalTurn229(first,'start');await applyDelayedHits256(first);if(!conditionStateV138(first).unconscious)await emit204('OnTurnStart',first,{caster:first,attacker:first,target:first,targets:[first],event:'OnTurnStart'},effects);flushLuaEffects119(effects);await checkpointCombat120('Начало хода нового боя',true);}Combat.render();
@@ -867,7 +867,7 @@
     }else{
       const units=runtime.tokens.filter(t=>num(t.hpCurrent)>0&&!isControlledDevice200(t)&&!memberOut194(t));
       if(!units.length){Toast.show('Добавьте участников боя','info');return;}
-      const rolls=await combatModal119({initiativeBatch312:true,rolls225:units.map(unit=>({unit,type:'initiative',attribute:'will',purpose:'initiative',bonus:initiativeBonus195(unit)})),rollValue225:(value,index)=>value[index],title:'Начать бой',subtitle:'Введите физические броски инициативы. К каждому прибавляется Воля и модификаторы участника.',body:units.map((t,i)=>`<label class="field">${html(t.name)} · бонус ${initiativeBonus195(t)}<input class="input" required type="number" min="1" max="20" name="initiative191_${i}"/></label>`).join(''),confirm:'НАЧАТЬ БОЙ',decline:'ОТМЕНИТЬ',read:form=>units.map((t,i)=>Number(form.elements['initiative191_'+i].value))});
+      const rolls=await combatModal119({initiativeBatch312:true,rolls225:units.map(unit=>({unit,type:'initiative',attribute:'will',purpose:'initiative',bonus:initiativeBonus195(unit)})),rollValue225:(value,index)=>value[index],title:'Начать бой',subtitle:'Введите инициативу игроков. НПС бросают автоматически. К каждому прибавляется Воля и модификаторы участника.',body:units.map((t,i)=>`<label class="field">${html(t.name)} · бонус ${initiativeBonus195(t)}<input class="input" required type="number" min="1" max="20" name="initiative191_${i}"/></label>`).join(''),confirm:'НАЧАТЬ БОЙ',decline:'ОТМЕНИТЬ',read:form=>units.map((t,i)=>Number(form.elements['initiative191_'+i].value))});
       if(!rolls)return;
       resetSession193('battle');
       units.forEach((t,i)=>{recordInitiative229(t,rolls[i]);t.initiativeOverrideV147=true;t.initiativeBattle193=local.store.session193.battleId;});
@@ -1778,7 +1778,7 @@
     const effect=window.GRPGAberrationWeapons?.effects(rollData?.effects).find(row=>row.group==='weapon-5');
     if(!effect)return;
     const sides=effect.value, type='kinetic';
-    const roll=await combatModal119({
+    const roll=autoNpc(attacker)?{value:npcDice('d'+sides),type}:await combatModal119({
       title:`Дополнительный урон · 1d${sides}`,subtitle:`${weapon.name} · ${damageLabel202(type)}`,decline:'',
       body:`<label class="field">Результат физического броска<input class="input" name="value" type="number" required min="1" max="${sides}"></label>`,
       read:form=>({value:Number(form.elements.value.value),type}),
@@ -1799,7 +1799,7 @@
       const live=tokenById119(target.id)||target;
       if(slow){live.aberrationControl287={...live.aberrationControl287,slow:Math.max(slow,num(live.aberrationControl287?.slow)),slowUntil:num(live.ownTurnV199)+1};appendCombatLog105(runtime,`${live.name}: замедление −${slow} до конца следующего собственного хода.`);}
       if(root){
-        const roll=await combatModal119({title:'Опутывание',subtitle:attacker.name,body:'<p>Отдельный d20 без модификаторов. Успех 15 и выше.</p><label class="field">Результат d20<input class="input" name="rootRoll" type="number" required min="1" max="20"></label>',read:form=>Number(form.elements.rootRoll.value),validate:value=>Number.isInteger(value)&&value>=1&&value<=20?'':'Введите d20 от 1 до 20'});
+        const roll=autoNpc(attacker)?npcDice('d20'):await combatModal119({title:'Опутывание',subtitle:attacker.name,body:'<p>Отдельный d20 без модификаторов. Успех 15 и выше.</p><label class="field">Результат d20<input class="input" name="rootRoll" type="number" required min="1" max="20"></label>',read:form=>Number(form.elements.rootRoll.value),validate:value=>Number.isInteger(value)&&value>=1&&value<=20?'':'Введите d20 от 1 до 20'});
         if(roll==null)throw Error('Бросок опутывания отменён');
         const current=tokenById119(target.id)||target;
         if(roll>=15)current.aberrationControl287={...current.aberrationControl287,rootUntil:num(current.ownTurnV199)+1};
@@ -2860,6 +2860,7 @@
     return `<header class="scene-top-v104"><div class="scene-top-title-v104"><b title="${html(scene.name)}">${html(scene.name)}</b><small>${scene.width}×${scene.height} гексов${current?` · Раунд ${Math.max(1,num(runtime.round,1))} · Ход: ${html(current.name)}`:''}</small></div>
       <div class="scene-top-controls-v104"><label>ТУМАН <select class="select scene-fog-select-v112" id="scene-fog-mode-top-v112"><option value="off" ${scene.fogMode==='off'?'selected':''}>ВЫКЛ.</option><option value="cover" ${scene.fogMode==='cover'?'selected':''}>ПОЛНЫЙ</option><option value="objects" ${scene.fogMode==='objects'?'selected':''}>ТОЛЬКО ОБЪЕКТЫ</option></select></label>
       <label>ФОН <select class="select" id="scene-ambient-v104"><option value="">— выключен —</option>${list(api?.sections).flatMap(section=>[...list(section.sounds).map(sound=>`<option value="sound:${html(sound.id)}" ${ambientChoice===`sound:${sound.id}`?'selected':''}>${html(section.name)} / ${html(sound.name)}</option>`),`<option value="section:${html(section.id)}:sequential" ${ambientChoice===`section:${section.id}:sequential`?'selected':''}>${html(section.name)} — весь раздел по порядку</option>`,`<option value="section:${html(section.id)}:random" ${ambientChoice===`section:${section.id}:random`?'selected':''}>${html(section.name)} — весь раздел случайно</option>`]).join('')}</select></label><button class="ghost" id="scene-ambient-stop-v104" type="button">■</button>
+      ${Combat.isDm()&&activeMap193()?`<button class="secondary" id="scene-map-loot" type="button">ДОБЫЧА</button>`:''}
       <button class="ghost" id="scene-center-v108" type="button">ЦЕНТР КАРТЫ</button><button class="secondary ${local.ui.soundsOpen?'active':''}" id="scene-sounds-toggle-v104" type="button">ЗВУКИ</button><button class="secondary" id="scene-export-v104" type="button">ЭКСПОРТ</button><button class="secondary" id="scene-import-v104" type="button">ИМПОРТ</button>
       ${window.electronAPI?.openPlayerDisplay?`<button class="${Combat.displayWindowOpen?'danger':'primary'}" id="scene-display-v104" type="button">${Combat.displayWindowOpen?'ЗАКРЫТЬ ВТОРОЙ ЭКРАН':'ВТОРОЙ ЭКРАН'}</button>`:''}</div>
       ${showClose?renderSceneClose104():''}
@@ -2991,7 +2992,7 @@
   }
   function renderTactical226(scene,runtime){
     const current=Combat.getCurrentTurnToken?.(),selected=selectedToken104(),tokens=new Map(list(runtime.tokens).map(token=>[token.id,token]));
-    return `<div class="scene-tactical-v226"><header class="battle-top-v226"><div class="battle-title-v226"><small>БОЕВОЙ РЕЖИМ · РАУНД ${Math.max(1,num(runtime.round,1))}</small><b>${html(scene.name)}</b></div><div class="battle-top-actions-v226"><button type="button" data-battle-current226>ТЕКУЩИЙ ЮНИТ</button><button type="button" data-publish191>ПОКАЗАТЬ ИГРОКАМ</button>${renderWebBattleControl()}<button type="button" data-battle-mode191>ПАУЗА БОЯ</button><button type="button" data-battle-tools226 aria-expanded="${Boolean(local.ui.battleTools226)}" aria-controls="battle-tools226">ИНСТРУМЕНТЫ ДМа</button>${renderSceneClose104()}</div></header><main class="battle-map-v226">${renderBoard104(scene,runtime,true)}<nav class="battle-order-v226 battle-order-overlay-v227" aria-label="Очередь ходов">${window.GRPGCombatPresentationV227.order(list(runtime.initiativeOrder).map(id=>tokens.get(id)).filter(Boolean),{currentId:current?.id,selectedId:selected?.id,interactive:true,showNpcHealth:true})}</nav><div class="battle-map-tools-v226">${actionButton('select','ВЫБОР')}${actionButton('pan','РУКА')}${actionButton('measure','ЛИНЕЙКА')}<button type="button" data-player-sides231>СТОРОНЫ ЭКРАНА</button>${playerNamesButton322(scene)}<button type="button" data-player-camera247>Камера игроков · ${scene.playerCameraMode247==='full'?'Вся карта':'Вид ДМа'}</button><span>${html({height:'Обведите контур этажа',move:'Выберите гекс назначения',attack:'Выберите цель атаки',grenade:'Укажите точку броска гранаты'}[local.ui.action]||'Выберите участника')}</span></div><div class="battle-feedback-v226">${renderOperation194()}<span role="status" data-operation191>${html(operationReason191()||'')}</span></div></main>${renderBattleHud226(scene,runtime)}${local.ui.battleTools226?`<aside class="battle-tools-v226" id="battle-tools226" aria-label="Инструменты ДМа"><header><b>ИНСТРУМЕНТЫ ДМа</b><button type="button" data-battle-tools226 aria-label="Закрыть инструменты ДМа">ЗАКРЫТЬ</button></header><details open><summary>Сцена и участники</summary>${renderLifecycle193(scene,runtime)}</details><details><summary>Карты и объекты</summary>${renderLeft104()}</details><details open><summary>Инспектор</summary>${renderInspector104(scene,runtime)}</details><details><summary>Экран, звук и архив</summary>${renderTop104(scene,runtime,false)}</details><details><summary>Шаблоны и измерения</summary>${actionButton('circle','КРУГ')}${actionButton('cone','КОНУС')}${actionButton('wall','СТЕНА')}${actionButton('area','ОБЛАСТЬ')}${actionButton('height','ВЫСОТА')}${actionButton('clear','ОЧИСТИТЬ')}</details></aside>`:''}</div>`;
+    return `<div class="scene-tactical-v226"><header class="battle-top-v226"><div class="battle-title-v226"><small>БОЕВОЙ РЕЖИМ · РАУНД ${Math.max(1,num(runtime.round,1))}</small><b>${html(scene.name)}</b></div><div class="battle-top-actions-v226">${activeMap193()?'<button type="button" id="scene-map-loot">ДОБЫЧА</button>':''}<button type="button" data-battle-current226>ТЕКУЩИЙ ЮНИТ</button><button type="button" data-publish191>ПОКАЗАТЬ ИГРОКАМ</button>${renderWebBattleControl()}<button type="button" data-battle-mode191>ПАУЗА БОЯ</button><button type="button" data-battle-tools226 aria-expanded="${Boolean(local.ui.battleTools226)}" aria-controls="battle-tools226">ИНСТРУМЕНТЫ ДМа</button>${renderSceneClose104()}</div></header><main class="battle-map-v226">${renderBoard104(scene,runtime,true)}<nav class="battle-order-v226 battle-order-overlay-v227" aria-label="Очередь ходов">${window.GRPGCombatPresentationV227.order(list(runtime.initiativeOrder).map(id=>tokens.get(id)).filter(Boolean),{currentId:current?.id,selectedId:selected?.id,interactive:true,showNpcHealth:true})}</nav><div class="battle-map-tools-v226">${actionButton('select','ВЫБОР')}${actionButton('pan','РУКА')}${actionButton('measure','ЛИНЕЙКА')}<button type="button" data-player-sides231>СТОРОНЫ ЭКРАНА</button>${playerNamesButton322(scene)}<button type="button" data-player-camera247>Камера игроков · ${scene.playerCameraMode247==='full'?'Вся карта':'Вид ДМа'}</button><span>${html({height:'Обведите контур этажа',move:'Выберите гекс назначения',attack:'Выберите цель атаки',grenade:'Укажите точку броска гранаты'}[local.ui.action]||'Выберите участника')}</span></div><div class="battle-feedback-v226">${renderOperation194()}<span role="status" data-operation191>${html(operationReason191()||'')}</span></div></main>${renderBattleHud226(scene,runtime)}${local.ui.battleTools226?`<aside class="battle-tools-v226" id="battle-tools226" aria-label="Инструменты ДМа"><header><b>ИНСТРУМЕНТЫ ДМа</b><button type="button" data-battle-tools226 aria-label="Закрыть инструменты ДМа">ЗАКРЫТЬ</button></header><details open><summary>Сцена и участники</summary>${renderLifecycle193(scene,runtime)}</details><details><summary>Карты и объекты</summary>${renderLeft104()}</details><details open><summary>Инспектор</summary>${renderInspector104(scene,runtime)}</details><details><summary>Экран, звук и архив</summary>${renderTop104(scene,runtime,false)}</details><details><summary>Шаблоны и измерения</summary>${actionButton('circle','КРУГ')}${actionButton('cone','КОНУС')}${actionButton('wall','СТЕНА')}${actionButton('area','ОБЛАСТЬ')}${actionButton('height','ВЫСОТА')}${actionButton('clear','ОЧИСТИТЬ')}</details></aside>`:''}</div>`;
   }
 
   const panelScrollV137=new Map();
@@ -3452,12 +3453,45 @@
     }
     flushLuaEffects119(state);return rolls;
   }
+  function autoNpc(unit){
+    if(!unit||unit.playerId||unit.type==='player')return false;
+    if(isControlledDevice200(unit))unit=operatorForDrone129(unit)||unit;
+    return !!(unit.npcId||unit.faunaId||unit.type==='npc')&&!unit.playerId;
+  }
+  function npcDice(expression,disadvantage=false){
+    const text=String(expression??'').toLowerCase().replace(/[дк]/g,'d').replace(/[−–—]/g,'-').replace(/\s+/g,'')||'0';
+    if(text.length>100||!/^[-+]?(?:\d*d\d+|\d+)(?:[-+](?:\d*d\d+|\d+))*$/.test(text))return null;
+    let total=0;
+    for(const term of text.match(/[+-]?[^+-]+/g)){
+      if(!term.includes('d')){total+=Number(term);continue;}
+      const [count,sides]=term.replace(/^[+-]/,'').split('d');
+      if(Number(count||1)<1||Number(count)>100||Number(sides)<1||Number(sides)>10000)return null;
+      const die=()=>1+Math.floor(Math.random()*Number(sides));
+      for(let i=0;i<Number(count||1);i++)total+=(term.startsWith('-')?-1:1)*(disadvantage?Math.min(die(),die()):die());
+    }
+    return Number.isSafeInteger(total)?Math.max(0,total):null;
+  }
+  function npcFields(rolls,names){
+    const fields={};
+    rolls.forEach((roll,i)=>{
+      if(!autoNpc(roll.unit))return;
+      const value=npcDice(roll.dice??'d20',roll.disadvantage);
+      if(value!==null)fields[names[i]]=value;
+    });
+    return fields;
+  }
   async function combatModal119(options={}){
     if(options.initiativeBatch312){
       const initiativeBatch312=makeId('initiative');
       for(const roll of options.rolls225)roll.context={...roll.context,initiativeBatch312};
     }
     if(options.rolls225)await rollEvents225('BeforeRoll',options.rolls225);
+    const first=options.rolls225?.[0];
+    if(first){
+      const names=options.initiativeBatch312?options.rolls225.map((_,i)=>'initiative191_'+i)
+        :[options.autoField||({initiative:'join193',damage:'damageRoll',grenade:'grenadeRoll229',stabilization:'stabilize229',check:'blastWill093'})[first.type]];
+      if(names[0])options.automatic=npcFields(options.rolls225,names);
+    }
     let value=await measureDiagnostic('combat.waitForInput',()=>combatModalBase225(options));
     if(value!==null&&options.rolls225){
       const rolls=options.rolls225.map((roll,index)=>({...roll,value:options.rollValue225?options.rollValue225(value,index):value}));
@@ -3469,13 +3503,28 @@
     }
     return value;
   }
-  function combatModalBase225({title='',subtitle='',body='',confirm='ПОДТВЕРДИТЬ',decline='ОТКЛОНИТЬ',read=null,validate=null,setup=null}={}){
+  function combatModalBase225({automatic={},title='',subtitle='',body='',confirm='ПОДТВЕРДИТЬ',decline='ОТКЛОНИТЬ',read=null,validate=null,setup=null}={}){
     if(navigation194&&UI.activeModuleId!=='combat')return Promise.resolve(null);
     closeCombatModal119(null);
     const trace331=turnTiming331,modalStarted331=performance.now();
     return new Promise(resolve=>{
       const overlay=document.createElement('div');overlay.className='scene-lua-overlay-v119';
       overlay.innerHTML=`<form class="scene-lua-modal-v119"><header><span class="tiny-label">БОЕВАЯ СЦЕНА · РЕШЕНИЕ ДМА</span><h3>${html(title)}</h3>${subtitle?`<p>${html(subtitle)}</p>`:''}</header><div class="scene-lua-modal-body-v119">${body}</div><footer>${decline?`<button class="ghost" type="button" data-lua-decline-v119>${html(decline)}</button>`:''}${confirm?`<button class="primary" type="submit">${html(confirm)}</button>`:''}</footer></form>`;
+      const form=overlay.querySelector('form');
+      for(const [name,value] of Object.entries(automatic)){
+        const input=form.elements.namedItem(name);
+        if(!input||input.min!==''&&value<Number(input.min)||input.max!==''&&value>Number(input.max))continue;
+        input.value=String(value);
+        input.readOnly=true;
+        input.tabIndex=-1;
+        input.title='Автоматический бросок НПС';
+      }
+      // Keep choices (including aim and grenade overrides) and explicit battle start confirmation.
+      if(Object.keys(automatic).length&&!Object.keys(automatic).some(k=>k.startsWith('initiative191_')||k.startsWith('join193_'))&&
+         !form.querySelector('input:not([readonly]),select,textarea')&&read){
+        const result=read(form);
+        if(!validate?.(result,form)){resolve(result);return;}
+      }
       let completed=false;overlay.__finishV119=value=>{if(completed)return;completed=true;if(trace331)trace331.modalWaitMs+=performance.now()-modalStarted331;resolve(value);};
       overlay.querySelector('[data-lua-decline-v119]')?.addEventListener('click',()=>closeCombatModal119(null));
       overlay.querySelector('form')?.addEventListener('submit',event=>{event.preventDefault();if(!confirm)return;const form=event.currentTarget;const value=typeof read==='function'?read(form):true;const problem=typeof validate==='function'?validate(value,form):'';if(problem){const note=form.querySelector('[data-lua-modal-error-v119]');if(note)note.textContent=String(problem);else Toast.show(String(problem),'info');return;}closeCombatModal119(value);});
@@ -3483,7 +3532,7 @@
       // prevents a harmless board refresh from orphaning this Promise and locking combat.
       document.body.appendChild(overlay);window.GRPGCheckboxPickerV172?.enhance?.(overlay);if(operation194)operation194.record.stage='Ожидается ввод: '+title;updateOperation191();
       setup?.(overlay.querySelector('form'));
-      overlay.querySelector('input,select,button.primary')?.focus({preventScroll:true});
+      overlay.querySelector('input:not([readonly]),select,button.primary')?.focus({preventScroll:true});
     });
   }
   function manualDamageLabel119(expression=''){return window.GRPGCombatRulesV119?.requiresManualDamage?.(expression)?`Итог броска урона (${expression||'по описанию'})`:`Базовый урон (${expression||0})`;}
@@ -3501,8 +3550,11 @@
     rollState204.attackBonus+=failureAmount;
     attackBonus=rollState204.attackBonus;defenseBonus=rollState204.defenseBonus;
     const expression=String(weapon?.damage||'').trim(),suggested=window.GRPGCombatRulesV119?.suggestedDamage?.(expression)||0;
-    const body=`<div class="small-note">Тип урона: ${html(damageLabel202(rollContext204.damageType))}</div><div class="scene-lua-participants-v119"><b>${html(attacker?.name||'Атакующий')}</b><span>→</span><b>${html(target?.name||'Цель')}</b>${shotIndex>1?`<strong>Выстрел ${shotIndex} · штраф ${burstPenalty}${targetSwitches?` (смен целей: ${targetSwitches})`:''}</strong>`:''}</div>${aimBonus?`<div class="small-note">Прицеливание: +${aimBonus} к попаданию и урону.${allowDeferAim?' <label><input type="checkbox" name="deferAim229"/> Оставить бонус для следующего выстрела</label>':''}</div>`:''}${attackDisadvantage?'<div class="small-note scene-injury-note-v195">ПОМЕХА К АТАКЕ: выполните бросок на столе и введите выбранный d20.</div>':''}${defenseDisadvantage?'<div class="small-note scene-injury-note-v195">ПОМЕХА К АКТИВНОЙ БРОНЕ: выполните бросок на столе и введите выбранный d20.</div>':''}<div class="cols4"><div class="field"><label>Результат d20 атаки</label><input class="input" required type="number" min="1" max="20" name="attackRoll"/><small>Бонус атаки: ${num(attackBonus)>=0?'+':''}${num(attackBonus)} (включая штраф травмы)</small></div><div class="field"><label>Активная броня цели · d20</label><input class="input" required type="number" min="1" max="20" name="defenseRoll"/><small>Бонус к Активной броне: ${num(defenseBonus)>=0?'+':''}${num(defenseBonus)} (включая штраф травмы)</small></div><div class="field"><label>${html(manualDamageLabel119(expression))}</label><input class="input" required type="number" min="0" name="damageRoll" value="${suggested||''}"/><small>Бонус урона: ${num(damageBonus)>=0?'+':''}${num(damageBonus)}</small></div></div><div class="small-note">Все кубики бросаются на столе. Натуральные значения проверяются до бонусов. Помеха — напоминание; приложение не выбирает кубик за игроков.</div><div class="scene-lua-modal-error-v119" data-lua-modal-error-v119></div>`;
-    const answer204=await combatModalBase225({title:`Атака: ${weapon?.name||'оружие'}`,subtitle:'Введите результаты физических бросков',body,confirm:'РАССЧИТАТЬ И ПРИМЕНИТЬ',decline:'ОТМЕНИТЬ АТАКУ',read:form=>{const attackRoll=num(form.elements.attackRoll.value),defenseRoll=num(form.elements.defenseRoll.value);return{attackRoll,attackRolls:[attackRoll],defenseRoll,defenseRolls:[defenseRoll],damageRoll:num(form.elements.damageRoll.value),aimApplied229:form.elements.deferAim229?.checked?0:aimBonus};},validate:value=>value.attackRoll<1||value.defenseRoll<1?'Введите все результаты d20.':''});
+    const body=`<div class="small-note">Тип урона: ${html(damageLabel202(rollContext204.damageType))}</div><div class="scene-lua-participants-v119"><b>${html(attacker?.name||'Атакующий')}</b><span>→</span><b>${html(target?.name||'Цель')}</b>${shotIndex>1?`<strong>Выстрел ${shotIndex} · штраф ${burstPenalty}${targetSwitches?` (смен целей: ${targetSwitches})`:''}</strong>`:''}</div>${aimBonus?`<div class="small-note">Прицеливание: +${aimBonus} к попаданию и урону.${allowDeferAim?' <label><input type="checkbox" name="deferAim229"/> Оставить бонус для следующего выстрела</label>':''}</div>`:''}${attackDisadvantage&&!autoNpc(attacker)?'<div class="small-note scene-injury-note-v195">ПОМЕХА К АТАКЕ: выполните бросок на столе и введите выбранный d20.</div>':''}${defenseDisadvantage&&!autoNpc(target)?'<div class="small-note scene-injury-note-v195">ПОМЕХА К АКТИВНОЙ БРОНЕ: выполните бросок на столе и введите выбранный d20.</div>':''}<div class="cols4"><div class="field"><label>Результат d20 атаки</label><input class="input" required type="number" min="1" max="20" name="attackRoll"/><small>Бонус атаки: ${num(attackBonus)>=0?'+':''}${num(attackBonus)} (включая штраф травмы)</small></div><div class="field"><label>Активная броня цели · d20</label><input class="input" required type="number" min="1" max="20" name="defenseRoll"/><small>Бонус к Активной броне: ${num(defenseBonus)>=0?'+':''}${num(defenseBonus)} (включая штраф травмы)</small></div><div class="field"><label>${html(manualDamageLabel119(expression))}</label><input class="input" required type="number" min="0" name="damageRoll" value="${suggested||''}"/><small>Бонус урона: ${num(damageBonus)>=0?'+':''}${num(damageBonus)}</small></div></div><div class="small-note">Броски НПС заполняются автоматически. Натуральные значения проверяются до бонусов. Помеха — напоминание; приложение не выбирает кубик за игроков.</div><div class="scene-lua-modal-error-v119" data-lua-modal-error-v119></div>`;
+    rolls[0].disadvantage=attackDisadvantage;
+    rolls[1].disadvantage=defenseDisadvantage;
+    rolls[2].dice=expression;
+    const answer204=await combatModalBase225({automatic:npcFields(rolls,['attackRoll','defenseRoll','damageRoll']),title:`Атака: ${weapon?.name||'оружие'}`,subtitle:'Введите результаты физических бросков',body,confirm:'РАССЧИТАТЬ И ПРИМЕНИТЬ',decline:'ОТМЕНИТЬ АТАКУ',read:form=>{const attackRoll=num(form.elements.attackRoll.value),defenseRoll=num(form.elements.defenseRoll.value);return{attackRoll,attackRolls:[attackRoll],defenseRoll,defenseRolls:[defenseRoll],damageRoll:num(form.elements.damageRoll.value),aimApplied229:form.elements.deferAim229?.checked?0:aimBonus};},validate:value=>value.attackRoll<1||value.defenseRoll<1?'Введите все результаты d20.':''});
     if(answer204){
       const liveTarget=tokenById119(target?.id)||target;
       const activeFailure=attackFailure256(liveTarget,attacker);
@@ -3520,8 +3572,8 @@
   }
   function requestDamageRoll119({title,source,expression,damageBonus=0,targets=[]}){
     const suggested=window.GRPGCombatRulesV119?.suggestedDamage?.(expression)||0;
-    const body=`<div class="scene-lua-participants-v119"><b>${html(source?.name||'Источник')}</b><span>→</span><b>${html(targets.map(row=>row.name).join(', ')||'область')}</b></div><div class="field"><label>${html(manualDamageLabel119(expression))}</label><input class="input" required type="number" min="0" name="damageRoll" value="${suggested||''}"/><small>Бонус приложения: ${num(damageBonus)>=0?'+':''}${num(damageBonus)}</small></div><div class="small-note">Одно введённое значение применяется ко всем целям области. Никаких автоматических бросков нет.</div>`;
-    return combatModal119({rolls225:[{unit:source,type:'damage'}],rollValue225:value=>value.damageRoll,title,subtitle:'Введите итог физического броска',body,confirm:'ПРИМЕНИТЬ',decline:'ОТМЕНИТЬ',read:form=>({damageRoll:Math.max(0,num(form.elements.damageRoll?.value,0))})});
+    const body=`<div class="scene-lua-participants-v119"><b>${html(source?.name||'Источник')}</b><span>→</span><b>${html(targets.map(row=>row.name).join(', ')||'область')}</b></div><div class="field"><label>${html(manualDamageLabel119(expression))}</label><input class="input" required type="number" min="0" name="damageRoll" value="${suggested||''}"/><small>Бонус приложения: ${num(damageBonus)>=0?'+':''}${num(damageBonus)}</small></div><div class="small-note">Одно введённое значение применяется ко всем целям области. НПС бросают автоматически.</div>`;
+    return combatModal119({rolls225:[{unit:source,type:'damage',dice:expression}],rollValue225:value=>value.damageRoll,title,subtitle:'Введите итог физического броска',body,confirm:'ПРИМЕНИТЬ',decline:'ОТМЕНИТЬ',read:form=>({damageRoll:Math.max(0,num(form.elements.damageRoll?.value,0))})});
   }
 
   function collectLuaSources(tokens,select){
@@ -3657,7 +3709,7 @@
       const bonus=abilityScore229(unit,attribute)-checkPenalty199(unit)+num(request.bonus),otherBonus=opponent?abilityScore229(opponent,attribute)-checkPenalty199(opponent):0;
       const rolls=[{unit,type:'check',attribute,purpose:request.purpose||'check',bonus,dc:opponent?null:request.dc,context}];if(opponent)rolls.push({unit:opponent,type:'check',attribute,purpose:request.purpose||'check',bonus:otherBonus,context});
       await rollEvents225('BeforeRoll',rolls);
-      const value=await combatModalBase225({title:request.title||'Проверка',subtitle:request.purpose||attribute,body:`<label>Натуральный d20<input class="input" name="natural" type="number" min="1" max="20" required></label>${opponent?'<label>Натуральный d20 противника<input class="input" name="opposed" type="number" min="1" max="20" required></label>':''}`,confirm:'ПРИНЯТЬ',decline:'ОТМЕНИТЬ',read:form=>({natural:Number(form.elements.natural.value),opposed:opponent?Number(form.elements.opposed.value):null}),validate:row=>[row.natural,...(opponent?[row.opposed]:[])].every(v=>Number.isInteger(v)&&v>=1&&v<=20)?'':'Введите натуральные d20 от 1 до 20'});
+      const value=await combatModalBase225({automatic:npcFields(rolls,['natural','opposed']),title:request.title||'Проверка',subtitle:request.purpose||attribute,body:`<label>Натуральный d20<input class="input" name="natural" type="number" min="1" max="20" required></label>${opponent?'<label>Натуральный d20 противника<input class="input" name="opposed" type="number" min="1" max="20" required></label>':''}`,confirm:'ПРИНЯТЬ',decline:'ОТМЕНИТЬ',read:form=>({natural:Number(form.elements.natural.value),opposed:opponent?Number(form.elements.opposed.value):null}),validate:row=>[row.natural,...(opponent?[row.opposed]:[])].every(v=>Number.isInteger(v)&&v>=1&&v<=20)?'':'Введите натуральные d20 от 1 до 20'});
       if(value===null)return null;
       rolls[0].value=value.natural;if(opponent){rolls[1].value=value.opposed;rolls[0].dc=value.opposed+otherBonus;rolls[1].dc=value.natural+bonus;rolls[0].opposedId=rolls[1].id;rolls[1].opposedId=rolls[0].id;}
       await rollEvents225('AfterRoll',rolls);
@@ -4058,6 +4110,10 @@
     for(const row of list(actor.luaCombat312?.shares))if(row.targetId===context.target?.id&&row.uses>0)row.uses--;
   }
   async function physicalReroll312(roll){
+    if(autoNpc(roll.unit)){
+      const value=npcDice(roll.dice??'d20',roll.disadvantage);
+      if(value!==null)return value;
+    }
     const value=await combatModalBase225({title:'Обязательный физический переброс',subtitle:roll.reason||'',body:`<label class="field">Новый натуральный результат<input class="input" required name="reroll312" type="number" min="${num(roll.min,1)}" ${Number.isFinite(roll.max)?`max="${roll.max}"`:''}></label>`,confirm:'ПРИНЯТЬ',decline:'ОТМЕНИТЬ ПРОВЕРКУ',read:form=>Number(form.elements.reroll312.value),validate:v=>Number.isInteger(v)&&v>=num(roll.min,1)&&(!Number.isFinite(roll.max)||v<=roll.max)?'':'Некорректный результат'});
     if(value===null)throw Error('Обязательный переброс отменён; последствия не применены');return value;
   }
@@ -4511,7 +4567,7 @@
     const will=num(computed?.abilities?.will),penalty=checkPenalty199(target),help=helpFor229(target,'check');
     const dc=blastShockResult093(Infinity,damage).dc;
     const body=`<p>d20 + Воля ${will} − штрафы ${penalty}${help?` + Помощь ${help.bonus}`:''}. СЛ ${dc}.${injuryDisadvantage129(target)?' Помеха: бросьте два d20 и введите меньший.':''}</p><label class="field">Результат физического броска<input class="input" name="blastWill093" type="number" required min="1" max="20" step="1"></label>`;
-    const roll=await combatModal119({title:'Ошеломление от взрыва',subtitle:target.name,body,rolls225:[{unit:target,type:'check',attribute:'will',purpose:'blast_shock',bonus:will-penalty+num(help?.bonus),dc}],read:form=>Number(form.elements.blastWill093.value),validate:value=>Number.isInteger(value)&&value>=1&&value<=20?'':'Введите число от 1 до 20'});
+    const roll=await combatModal119({title:'Ошеломление от взрыва',subtitle:target.name,body,rolls225:[{unit:target,type:'check',disadvantage:injuryDisadvantage129(target),attribute:'will',purpose:'blast_shock',bonus:will-penalty+num(help?.bonus),dc}],read:form=>Number(form.elements.blastWill093.value),validate:value=>Number.isInteger(value)&&value>=1&&value<=20?'':'Введите число от 1 до 20'});
     if(roll==null)throw Error('Проверка Воли от взрыва отменена');
     const live=tokenById119(target.id)||target;
     consumeHelp229(live,'check',help);
@@ -4694,8 +4750,10 @@
     const unit=tokenById119(request.unitId)||context.caster,help=request.rollType&&request.rollType!=='damage'?helpFor229(unit,request.rollType):null;
     let confirmedHelp=false;
     const min=Number.isFinite(Number(request.min))?Number(request.min):null,max=Number.isFinite(Number(request.max))?Number(request.max):null,initial=Number.isFinite(Number(request.default))?Number(request.default):'';
-    const body=`${injuryReminder195(context.caster)}<div class="scene-lua-participants-v119"><b>${html(context.caster?.name||'Юнит')}</b><span>·</span><b>${html(context.sourceName||'Lua')}</b></div><div class="field"><label>${html(request.label||request.name||'Значение')}</label><input class="input" type="number" step="any" name="luaNumber" ${min!==null?`min="${min}"`:''} ${max!==null?`max="${max}"`:''} value="${initial}" ${request.required!==false?'required':''}/></div><div class="small-note">Введите итог физического броска или другое значение, запрошенное скриптом. Приложение ничего не генерирует.</div>${help?`<label><input type="checkbox" name="helpCounted229"/> ДМ учёл Помощь +${help.bonus} в этой проверке. В поле d20 введите натуральный результат.</label>`:''}`;
-    const value=await combatModal119({rolls225:request.rollType?[{unit:tokenById119(request.unitId)||context.caster,type:request.rollType,attribute:request.attribute,purpose:request.purpose,bonus:request.bonus,dc:request.dc}]:undefined,title:'Ввод значения для навыка',subtitle:request.name||'value',body,confirm:'ПЕРЕДАТЬ В СКРИПТ',decline:'ОТМЕНИТЬ НАВЫК',read:form=>{confirmedHelp=Boolean(form.elements.helpCounted229?.checked);return num(form.elements.luaNumber?.value,0);}});
+    const body=`${injuryReminder195(context.caster)}<div class="scene-lua-participants-v119"><b>${html(context.caster?.name||'Юнит')}</b><span>·</span><b>${html(context.sourceName||'Lua')}</b></div><div class="field"><label>${html(request.label||request.name||'Значение')}</label><input class="input" type="number" step="any" name="luaNumber" ${min!==null?`min="${min}"`:''} ${max!==null?`max="${max}"`:''} value="${initial}" ${request.required!==false?'required':''}/></div><div class="small-note">Введите итог физического броска или другое значение, запрошенное скриптом. Броски НПС автоматические.</div>${help?`<label><input type="checkbox" name="helpCounted229"/> ДМ учёл Помощь +${help.bonus} в этой проверке. В поле d20 введите натуральный результат.</label>`:''}`;
+    const notation=String(request.label||request.name||'').match(/(?:^|[^\w])((?:\d*)[dдк]\d+(?:\s*[-+]\s*(?:\d*[dдк])?\d+)*)(?!\w|\s*[-+])/i)?.[1];
+    const dice=notation||(min===1&&Number.isInteger(max)&&max>=2?'d'+max:null);
+    const value=await combatModal119({autoField:'luaNumber',automatic:!request.rollType&&notation?npcFields([{unit,dice}],['luaNumber']):{},rolls225:request.rollType?[{unit:tokenById119(request.unitId)||context.caster,type:request.rollType,dice:dice||(request.rollType==='damage'?'manual':'d20'),attribute:request.attribute,purpose:request.purpose,bonus:request.bonus,dc:request.dc}]:undefined,title:'Ввод значения для навыка',subtitle:request.name||'value',body,confirm:'ПЕРЕДАТЬ В СКРИПТ',decline:'ОТМЕНИТЬ НАВЫК',read:form=>{confirmedHelp=Boolean(form.elements.helpCounted229?.checked);return num(form.elements.luaNumber?.value,0);}});
     if(value!==null&&confirmedHelp)consumeHelp229(unit,request.rollType,help);
     return value;
   }
@@ -5081,7 +5139,7 @@
       const selection=await chooseBasicTarget229(token,skill,rows.filter(row=>row.conditionsV138?.dying&&accessible229(token,row,1)));
       if(!selection)return;
       const target=tokenById119(selection.id),help=helpFor229(token,'stabilization'),bonus=abilityScore229(token,'intelligence')-checkPenalty199(token)+(help?.bonus||0),dc=rules.stabilizationDifficulty(target);
-      const roll=await combatModal119({rolls225:[{unit:token,type:'stabilization',attribute:'intelligence',purpose:'stabilization',bonus,dc}],title:skill.name,subtitle:`${target.name} · d20 + (${bonus}) против ${dc}${injuryDisadvantage129(token)?' · ПОМЕХА':''}`,body:'<label class="field">Физический d20<input class="input" required type="number" min="1" max="20" name="stabilize229"/></label>',read:form=>Number(form.elements.stabilize229.value),validate:roll=>roll<1||roll>20?'Введите d20 от 1 до 20.':''});
+      const roll=await combatModal119({rolls225:[{unit:token,type:'stabilization',disadvantage:injuryDisadvantage129(token),attribute:'intelligence',purpose:'stabilization',bonus,dc}],title:skill.name,subtitle:`${target.name} · d20 + (${bonus}) против ${dc}${injuryDisadvantage129(token)?' · ПОМЕХА':''}`,body:'<label class="field">Физический d20<input class="input" required type="number" min="1" max="20" name="stabilize229"/></label>',read:form=>Number(form.elements.stabilize229.value),validate:roll=>roll<1||roll>20?'Введите d20 от 1 до 20.':''});
       if(roll===null)return;
       token.actionUsed=true;consumeHelp229(token,'stabilization',help);
       const before=clone(conditionStateV138(target)),success=(token.lastRoll312?.purpose==='stabilization'?token.lastRoll312.natural:roll)!==1&&roll+bonus>=rules.stabilizationDifficulty(target)&&rules.stabilize(target);
@@ -5262,10 +5320,100 @@
         recipient:App.state.users[playerId]?.displayName||playerId,qty:job.qty,
         items:lootDetails258(job.aberrations,equipmentItem105(itemId))};
       queueStoreSave();broadcastScene104();
-      if(Combat.getSceneIdForView()===sceneId)showLootOverlay118(token);
+      if(Combat.getSceneIdForView()===sceneId){if(document.querySelector('[data-map-loot]'))showMapLoot();else showLootOverlay118(token);}
       Toast.show('Добыча передана в инвентарь.','ok');return result;
     }catch(error){Toast.show(String(error?.message||error),'err');return{ok:false,status:'error'};}
     finally{lootBusyV137.delete(key);}
+  }
+  function lootInventory(sceneId,tokenId,itemId,playerId,qty,rolls){
+    const api=window.GRPGInventoryV113,menu=window.GRPGInventoryMenuV142,core=window.GRPGPlayerSyncCoreV135;
+    const base=clone(sceneInventoryProfile(App.state.users[playerId]));
+    let draft=normalizePlayerProfileV2(clone(App.state.users[playerId])),busy=false;
+    const dialog=document.createElement('dialog');
+    dialog.className='loot-inventory';
+    dialog.oncancel=e=>{if(busy)e.preventDefault();};
+    dialog.onclose=()=>dialog.remove();
+    function draw(){
+      const layout=api.layout(draft),check=api.canAdd(draft,itemId,qty,rolls);
+      dialog.innerHTML=`<h3>${html(draft.displayName||playerId)} · ${html(api.item(itemId).name)} ×${qty}</h3>
+        <p>Ячейки ${layout.usedCells} / ${layout.total} · Вес ${layout.weight.toFixed(1)} / ${draft.carryWeightMax} кг</p>
+        <b>Надето</b><section></section><b>Инвентарь</b><section></section>
+        <p role="status">${html(check.reason||'Предмет помещается')}</p>
+        <footer><button class="ghost">Отмена</button><button class="primary">Сохранить и передать</button></footer>`;
+      const [worn,bag]=dialog.querySelectorAll('section');
+      const [cancel,accept]=dialog.querySelectorAll('button');
+      const error=e=>dialog.querySelector('p[role]').textContent=e.message;
+      cancel.onclick=()=>dialog.close();
+      accept.disabled=!check.ok;
+      accept.onclick=async()=>{
+        if(busy)return;
+        busy=true;
+        dialog.querySelectorAll('button').forEach(b=>b.disabled=true);
+        try{
+          const user=App.state.users[playerId];
+          if(!Combat.isDm()||!user||!activeMap193(sceneId)||!core.equal(base,sceneInventoryProfile(user))||
+            !list(lootHolder287(sceneId,tokenId)?.lootStateV118?.items).some(row=>row.itemId===itemId))
+            throw Error('Данные изменились. Откройте предмет повторно.');
+          const patch=core.diff(base,sceneInventoryProfile(draft));
+          if(Object.keys(patch).length){
+            if(PlayerSync.shouldIsolateUsersFromSnapshot()){
+              const saved=await PlayerSync.pushPlayerPatch(playerId,patch,{rerender:false,sceneInventorySync:true});
+              if(!saved?.ok||saved.status==='disabled')throw Error(saved?.message||'Инвентарь не сохранён');
+            }else{
+              App.state.users[playerId]=normalizePlayerProfileV2({...user,...patch});
+              PLAYER_TEMPLATES[playerId]=clone(App.state.users[playerId]);
+              if((await App.writeLocalMirrors())?.ok===false){
+                App.state.users[playerId]=user;PLAYER_TEMPLATES[playerId]=clone(user);
+                throw Error('Инвентарь не сохранён');
+              }
+            }
+            refreshSceneInventory();
+          }
+          dialog.close();
+          await transferLootV137(sceneId,tokenId,itemId,playerId);
+        }catch(e){busy=false;error(e);cancel.disabled=false;}
+      };
+      function row(parent,label,source){
+        const line=document.createElement('div'),title=document.createElement('span');
+        title.textContent=label;line.append(title);parent.append(line);
+        function button(text,action){
+          const b=document.createElement('button');b.className='secondary';b.textContent=text;
+          b.onclick=()=>{try{action();}catch(e){error(e);}};line.append(b);
+        }
+        const change=target=>{
+          draft=menu.change(draft,source,target,{...api,normalize:normalizePlayerProfileV2,accepts:api.slotAccepts});
+          draw();
+        };
+        if(source.source==='slot'){if(source.itemId)button('Снять',()=>change(null));return;}
+        for(const target of menu.choices(draft,api.item(source.itemId),api.slotAccepts))button(target.label,()=>change(target));
+        button('Удалить 1',()=>{
+          const entry=draft.inventory.find(r=>r.itemId===source.itemId);
+          if(entry.instancesV215?.[source.unitIndex]?.attachments?.length)throw Error('Сначала снимите модификации в профиле.');
+          button('Подтвердить удаление',()=>{
+            window.GRPGItemInstancesV215.remove(entry,source.unitIndex);
+            if(!entry.qty)draft.inventory=draft.inventory.filter(r=>r!==entry);
+            draft=normalizePlayerProfileV2(draft);draw();
+          });
+          line.querySelectorAll('button').forEach(b=>{if(b.textContent==='Удалить 1')b.disabled=true;});
+        });
+      }
+      const slotRow=(slot,label,id,index=-1)=>row(worn,label+' · '+(id?api.item(id).name:'—'),{source:'slot',slot,index,itemId:id});
+      for(const [slot,label] of Object.entries({primaryWeapon:'Основное',secondaryWeapon:'Вторичное',armor:'Броня',backpack:'Рюкзак'}))
+        slotRow(slot,label,draft.equipmentSlots[slot]);
+      list(draft.implantSlots).forEach((id,i)=>slotRow('implant','Имплант '+(i+1),id,i));
+      for(const entry of draft.inventory){
+        const item=api.item(entry.itemId);
+        const equipped=[...Object.values(draft.equipmentSlots),...list(draft.implantSlots)].filter(id=>id===entry.itemId).length;
+        for(let i=0;i<entry.qty;i++){
+          const copy=entry.instancesV215?.[i];
+          if(copy?copy.slot:i<equipped)continue;
+          row(bag,item.name+(item.stackable?' ×'+(entry.qty-equipped):'')+(copy?.rarity?' · '+copy.rarity:''),{source:'grid',itemId:entry.itemId,unitIndex:i});
+          if(item.stackable)break;
+        }
+      }
+      if(!bag.childElementCount)bag.textContent='Пусто';
+    }
+    draw();document.body.append(dialog);dialog.showModal();
   }
   function lootContextMenuV137(event,row){
     event.preventDefault();event.stopImmediatePropagation();
@@ -5281,8 +5429,8 @@
     menu.innerHTML=`<b>${job?'Завершить передачу':'Передать игроку'} · ×${qty}</b>`;
     for(const player of players){
       const check=job?{ok:true}:window.GRPGInventoryV113.canAdd(player,itemId,qty,rolls),button=document.createElement('button');button.type='button';
-      button.textContent=(player.displayName||player.name||player.id)+(check.ok?'':` — ${check.reason}`);button.disabled=!check.ok;button.title=check.reason||'Передать всю найденную пачку';
-      button.addEventListener('click',event=>{event.preventDefault();event.stopImmediatePropagation();menu.remove();void transferLootV137(sceneId,tokenId,itemId,player.id);});menu.appendChild(button);
+      button.textContent=(player.displayName||player.name||player.id)+(check.ok?'':` — ${check.reason}`);button.title=check.reason||'Открыть инвентарь';
+      button.addEventListener('click',event=>{event.preventDefault();event.stopImmediatePropagation();menu.remove();if(job)void transferLootV137(sceneId,tokenId,itemId,player.id);else lootInventory(sceneId,tokenId,itemId,player.id,qty,rolls);});menu.appendChild(button);
     }
     if(!players.length){const empty=document.createElement('span');empty.textContent='На сцене нет игроков.';menu.appendChild(empty);}
     document.body.appendChild(menu);
@@ -5308,8 +5456,15 @@
     }
     return [...groups.values()];
   }
-  function showLootOverlay118(token){
-    closeLootOverlay118();const state=token?.lootStateV118||{items:[]};
+  function showMapLoot(){
+    if(!Combat.isDm()||!activeMap193())return;
+    const fallen=list(Combat.getRuntime()?.tokens).filter(t=>t.npcId&&!t.playerId&&num(t.hpCurrent,1)<=0);
+    for(const t of fallen)searchNpc118(t.id,true);
+    if(fallen.length){queueStoreSave();broadcastScene104();Combat.render();}
+    showLootOverlay118({name:'Добыча со всей карты'},fallen);
+  }
+  function lootRowsHtml(token){
+    const state=token?.lootStateV118||{items:[]};
     const grouped=new Map();
     for(const row of list(state.items)){
       const group=grouped.get(row.itemId)||{qty:0,rolls:[]};
@@ -5328,12 +5483,21 @@
       }).join('');
       return `<div class="scene-loot-result-row-v118" tabindex="0" role="button" title="Нажмите, чтобы передать игроку" data-loot-scene-v137="${html(Combat.getSceneIdForView())}" data-loot-token-v137="${html(token.id)}" data-loot-item-v137="${html(itemId)}">${item?.image?`<img src="${html(item.image)}" alt=""/>`:'<span>▣</span>'}<div><b>${html(item?.name||itemId)}</b>${details}</div><strong>×${row.qty}</strong></div>`;
     }).join('');
+    return rows;
+  }
+  function showLootOverlay118(token,fallen=null){
+    closeLootOverlay118();
+    const rows=fallen?fallen.map(t=>{
+      const items=lootRowsHtml(t);
+      return items?`<b>${html(t.name)}</b>${items}`:'';
+    }).join(''):lootRowsHtml(token);
     const overlay=document.createElement('div');overlay.className='scene-loot-overlay-v118';
+    if(fallen)overlay.dataset.mapLoot='true';
     overlay.innerHTML=`<div class="scene-loot-window-v118"><div class="scene-loot-scan-v118"><i></i><span>ОБЫСК...</span></div><div class="scene-loot-results-v118"><div><span class="tiny-label">РЕЗУЛЬТАТ ОБЫСКА</span><h3>${html(token?.name||'NPC')}</h3></div><div class="small-note">Нажмите на предмет, чтобы передать его игроку на сцене.</div>${rows||'<div class="scene-loot-empty-v118">Ничего не найдено.</div>'}<button class="primary" type="button" data-scene-loot-close-v118>ЗАКРЫТЬ</button></div></div>`;
     document.body.appendChild(overlay);
     requestAnimationFrame(()=>overlay.classList.add('running'));setTimeout(()=>overlay.classList.add('complete'),780);
   }
-  function searchNpc118(tokenId){
+  function searchNpc118(tokenId,batch=false){
     if(!activeMap193()){Toast.show('Обыск доступен на действующей карте','info');return;}
     const runtime=Combat.getRuntime(),token=lootHolder287(Combat.getSceneIdForView(),tokenId);if(!runtime||!token)return;
     if(!token.npcId){if(token.lootStateV118)showLootOverlay118(token);return;}
@@ -5359,9 +5523,9 @@
       }
       token.lootStateV118={searched:true,searchedAt:new Date().toISOString(),items};
       appendCombatLog105(runtime,`${token.name} обыскан. Найдено: ${items.length?items.map(row=>`${equipmentItem105(row.itemId)?.name||row.itemId} ×${row.qty}`).join(', '):'ничего'}.`);
-      queueStoreSave();broadcastScene104();Combat.render();
+      if(!batch){queueStoreSave();broadcastScene104();Combat.render();}
     }
-    showLootOverlay118(token);
+    if(!batch)showLootOverlay118(token);
   }
   async function commitAttack105(targetId) {
     if(local.commandBusy191){Toast.show(operationReason191(),'info');return;}
@@ -5502,7 +5666,7 @@
   }
   async function grenadeImpact229(attacker,point,scene){
     const help=helpFor229(attacker,'grenade'),bonus=abilityScore229(attacker,'dexterity')-checkPenalty199(attacker)+(help?.bonus||0);
-    const roll=await combatModal119({rolls225:[{unit:attacker,type:'grenade'}],title:'Бросок гранаты',subtitle:`d20 + (${bonus}) против 10${injuryDisadvantage129(attacker)?' · ПОМЕХА':''}`,body:'<label class="field">Физический d20<input class="input" type="number" min="1" max="20" name="grenadeRoll229"/></label><label><input type="checkbox" name="grenadeOverride229"/> Карточка гранаты задаёт другую проверку. ДМ уже определил точку взрыва.</label>',read:form=>({die:Number(form.elements.grenadeRoll229.value),override:form.elements.grenadeOverride229.checked}),rollValue225:value=>value.die,validate:value=>!value.override&&(value.die<1||value.die>20)?'Введите d20 от 1 до 20.':''});
+    const roll=await combatModal119({rolls225:[{unit:attacker,type:'grenade',disadvantage:injuryDisadvantage129(attacker)}],title:'Бросок гранаты',subtitle:`d20 + (${bonus}) против 10${injuryDisadvantage129(attacker)?' · ПОМЕХА':''}`,body:'<label class="field">Физический d20<input class="input" type="number" min="1" max="20" name="grenadeRoll229"/></label><label><input type="checkbox" name="grenadeOverride229"/> Карточка гранаты задаёт другую проверку. ДМ уже определил точку взрыва.</label>',read:form=>({die:Number(form.elements.grenadeRoll229.value),override:form.elements.grenadeOverride229.checked}),rollValue225:value=>value.die,validate:value=>!value.override&&(value.die<1||value.die>20)?'Введите d20 от 1 до 20.':''});
     if(!roll)return null;
     if(roll.override)return point;
     consumeHelp229(attacker,'grenade',help);
@@ -6440,6 +6604,7 @@
     if(t.id==='scene-ambient-stop-v104'){audioApi()?.stopAmbient?.(Combat.getScene()?.id);Combat.render();return;}
     if(t.id==='scene-display-v104'){Combat.displayWindowOpen?Combat.closePlayerDisplay():Combat.openPlayerDisplay();return;}
     if(t.id==='scene-export-v104'){exportArchive104();return;}
+    if(t.id==='scene-map-loot'){showMapLoot();return;}
     if(t.id==='scene-import-v104'){importArchive104();return;}
     if(t.id==='scene-background-v104'){requestLocalImage104(`scene_${Combat.getScene()?.id||'background'}`).then(image=>{if(image){Combat.getScene().backgroundImage=image;queueStoreSave();Combat.render();broadcastScene104();}});return;}
     if(t.id==='scene-background-clear-v104'){Combat.getScene().backgroundImage='';queueStoreSave();Combat.render();broadcastScene104();return;}

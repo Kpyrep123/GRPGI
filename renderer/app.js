@@ -1334,6 +1334,7 @@ const Sync = {
       gmWrite: currentRole === 'gm',
       actorId: currentRole === 'gm' ? String(App.currentUserId || '') : '',
       reason: String(reason || 'snapshot-push'),
+      ...(options.worldRemoval ? { worldRemoval: options.worldRemoval } : {}),
       ...(Array.isArray(options.worldSections) ? { worldSections: options.worldSections.map(String) } : {}),
       ...(options.allowBundledWorldReset === true ? { allowBundledWorldReset: true } : {}),
       cloudHistory: {
@@ -5916,7 +5917,7 @@ const Configurator = {
     this.cleanupReferences(this.selectedType, removedId);
     this.removeEntity(this.selectedType, removedId);
     const options = this.selectedType === 'players' ? { playerSync: { deleteId: removedId } } : { worldSections };
-    await this.persistAll(`Удалена сущность ${removedId}`, options);
+    await this.persistAll(`Удалена сущность ${removedId}`, { ...options, worldRemoval: { section: this.selectedType, id: removedId } });
     const remaining = this.getItems(this.selectedType);
     this.selectedId = remaining[0]?.id || null;
     this.render();
@@ -6206,7 +6207,7 @@ const Configurator = {
       worldSections.push(...(relatedTransactionV336?.sections||[]).filter(section=>!worldSections.includes(section)));
       Debug.log('CONFIG_ENTITY_REPLACED', { type: this.selectedType, oldId, newId: entity.id });
       const options = this.selectedType === 'players' ? { playerSync: { playerId: entity.id, oldId } } : { worldSections };
-      const saved = await this.persistAll(`Сохранён раздел ${WORLD_SECTIONS[this.selectedType].label}`, { ...options, deferRenderV309: true });
+      const saved = await this.persistAll(`Сохранён раздел ${WORLD_SECTIONS[this.selectedType].label}`, { ...options, deferRenderV309: true, worldRemoval: oldId && oldId !== entity.id ? { section: this.selectedType, id: oldId } : null });
       if(!saved?.localSaved)relatedTransactionV336?.rollback();
       relatedTransactionV336=null;
       const newerDraft = JSON.stringify(FormDrafts.store[draftKey]) !== capture.draftSignature;
@@ -6311,7 +6312,7 @@ const Configurator = {
       playerSyncRes = playerRes;
       Sync.markLocalDirty('WORLD_CONFIG_PLAYER_PENDING_SYNC');
       await Persistence.save(App.state);
-      snapshotSyncRes = await Sync.pushCurrentSnapshot('world-config-player-save', { silent: true, worldSections: ['players'] });
+      snapshotSyncRes = await Sync.pushCurrentSnapshot('world-config-player-save', { silent: true, worldSections: ['players'], worldRemoval: options.worldRemoval });
       await App.writeLocalMirrors();
       App.refreshAfterLocalWrite();
     } else {
@@ -6319,7 +6320,7 @@ const Configurator = {
       const stateSaveStarted = performance.now();
       await Persistence.save(App.state);
       Debug.log('CONFIG_STATE_SAVE_TIMING', { elapsedMs: Math.round(performance.now() - stateSaveStarted) });
-      snapshotSyncRes = await Sync.pushCurrentSnapshot('world-config-save', { silent: true, worldSections, preparedWorld: scopedSave ? res.world : snapshot });
+      snapshotSyncRes = await Sync.pushCurrentSnapshot('world-config-save', { silent: true, worldSections, worldRemoval: options.worldRemoval, preparedWorld: scopedSave ? res.world : snapshot });
       const reloadStarted = performance.now();
       App.state = await Persistence.load();
       Debug.log('CONFIG_STATE_LOAD_TIMING', { elapsedMs: Math.round(performance.now() - reloadStarted) });

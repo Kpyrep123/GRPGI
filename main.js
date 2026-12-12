@@ -3664,6 +3664,20 @@ async function bundledWorldSectionV140(sectionName) {
   return fs.existsSync(file) ? readJsonIfExists(file) : null;
 }
 
+// A section save replaces the catalogue. An omitted ID is not a deletion request.
+function missingWorldIds(section, previous, next, removal) {
+  const keys = {players:'PLAYER_TEMPLATES',systems:'SYSTEMS',planets:'PLANETS',npcs:'NPCS',
+    equipment:'EQUIPMENT',flora:'FLORA',fauna:'FAUNA',articles:'ARTICLES',news:'NEWS',
+    tasks:'TASKS',organizations:'ORGANIZATIONS',factions:'FACTIONS',skills:'SKILLS',
+    campaigns:'CAMPAIGNS',socialOrigins:'SOCIAL_ORIGINS',geographicOrigins:'GEOGRAPHIC_ORIGINS'};
+  const key = keys[section];
+  if (!key) return [];
+  const ids = data => Array.isArray(data) ? data.map(row=>String(row?.id || '')).filter(Boolean) : Object.keys(data || {});
+  const retained = new Set(ids(next?.[key]));
+  if (removal?.section === section && removal.id) retained.add(String(removal.id));
+  return ids(previous?.[key]).filter(id=>!retained.has(id));
+}
+
 async function protectRemoteWorldV140(remoteWorld = {}, submittedWorld = {}, sections = [], context = {}) {
   const merged = JSON.parse(JSON.stringify(remoteWorld && typeof remoteWorld === 'object' ? remoteWorld : {}));
   for (const section of sections) {
@@ -3794,6 +3808,10 @@ ipcMain.handle('sync:push', async (_event, payload) => {
     const worldSections = gmWrite
       ? (manual && !Array.isArray(payload?.worldSections) ? [...WORLD_FILE_NAMES] : requestedWorldSectionsV140(payload))
       : [];
+    if (worldSections.length && remoteRevision > Number(payload?.baseRevision || 0)) {
+      return {ok:false,status:'baseline-stale',enabled:true,connected:true,remote:currentRemoteMeta,config,
+        message:'В облаке более новая версия мира. Сохраните локальные правки отдельно и получите актуальную кампанию.'};
+    }
     const normalizeStarted = Date.now();
     // Unchanged catalogues already have authoritative cloud URLs. Do not walk them.
     const scopedWorld = Object.fromEntries(worldSections.filter(name => Object.hasOwn(snapshot.world || {}, name)).map(name => [name, snapshot.world[name]]));
@@ -3808,6 +3826,17 @@ ipcMain.handle('sync:push', async (_event, payload) => {
       ...JSON.parse(JSON.stringify(currentRemote.remote?.state || {})),
       ...(playerWorldEdit ? { users: normalizedSnapshot.state.users } : {})
     };
+    for (const section of worldSections) {
+      const missing = missingWorldIds(section,currentRemote.remote?.world?.[section],normalizedSnapshot.world?.[section],payload.worldRemoval);
+      if (!missing.length) continue;
+      if (payload.reason === 'world-config-json-import') {
+        backupFile ||= await backupRemoteSnapshotBeforeGmWrite(config,currentRemote.remote,payload.reason);
+        continue;
+      }
+      debugLog('SYNC_WORLD_MISSING_IDS_BLOCKED',{section,count:missing.length,ids:missing.slice(0,10)});
+      return {ok:false,status:'world-section-reset-protected',enabled:true,connected:true,remote:currentRemoteMeta,config,
+        message:`Отправка остановлена. В разделе ${section} отсутствуют записи сервера (${missing.length}): ${missing.slice(0,3).join(', ')}. Получите актуальную кампанию.`};
+    }
     let worldPatch = normalizedSnapshot.world;
     debugLog('SYNC_NORMALIZE_SCOPED', { sections: worldSections, elapsedMs: Date.now() - normalizeStarted });
     const protectedWorld = await protectRemoteWorldV140(

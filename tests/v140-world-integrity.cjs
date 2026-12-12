@@ -72,3 +72,9 @@ assert.match(main, /const worldSections = gmWrite[\s\S]*?: \[\];/);
 assert.match(main, /normalizedSnapshot\.state\.__worldWriteV140/);
 
 console.log('v140: World Config backup recovery, atomic writes, scoped sync and bundled-reset protection OK');
+const missing=new Function('section','previous','next','removal',functionBody('missingWorldIds'));
+const before={NPCS:{old:{},newer:{}}},stale={NPCS:{old:{},other:{}}};
+assert.deepEqual([...missing('npcs',before,stale)],['newer']);
+assert.equal(missing('npcs',before,stale,{section:'npcs',id:'newer'}).length,0);
+assert.equal(missing('npcs',before,stale,{section:'skills',id:'newer'}).length,1);
+assert.deepEqual([...missing('systems',{SYSTEMS:[{id:'one'}]},{SYSTEMS:[]})],['one']);
