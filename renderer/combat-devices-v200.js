@@ -11,7 +11,7 @@
   }
   const maximum=operator=>Math.max(0,Math.trunc(Number(operator?.droneActions)||0));
   const remaining=(operator,key)=>Math.max(0,maximum(operator)-ledger(operator,key).droneActionsUsed);
-  function reason(operator,unit,kind,key){
+  function reason(operator,unit,kind,key,policy={}){
     if(!device(unit))return 'Устройство не найдено';
     if(!['simple','complex','dash'].includes(kind))return 'Неизвестная команда';
     if(!operator||Number(operator.hpCurrent)<=0)return 'Оператор не способен управлять';
@@ -22,18 +22,23 @@
     if(kind==='simple'&&used.simpleDeviceId)return 'Простая команда уже использована';
     if(kind!=='simple'&&used.complexDeviceIds.includes(id))return 'Устройство уже получило сложную команду';
     if((kind==='simple'&&used.complexDeviceIds.includes(id))||(kind!=='simple'&&used.simpleDeviceId===id))return 'Простая и сложная команды направляются разным устройствам';
-    if(kind!=='simple'&&!remaining(operator,key)&&operator.actionUsed)return 'Действие оператора уже потрачено';
+    if(kind!=='simple'&&policy.neural){
+      if(used.complexDeviceIds.length>=2||used.complexDeviceIds.length===1&&!policy.shepherd)return 'Командные такты уже использованы';
+      if(used.complexDeviceIds.length===1&&!policy.reaction)return 'Для второго такта Shepherd нужна Реакция';
+    }else if(kind!=='simple'&&!remaining(operator,key)&&operator.actionUsed)return 'Действие оператора уже потрачено';
     if(unit.burstStateV122)return 'Сначала завершите очередь устройства';
     return '';
   }
-  function issue(operator,unit,kind,key,round){
-    const problem=reason(operator,unit,kind,key);if(problem)throw Error(problem);
+  function issue(operator,unit,kind,key,round,policy={}){
+    const problem=reason(operator,unit,kind,key,policy);if(problem)throw Error(problem);
     const used=ledger(operator,key);
     let cost='free';
     if(kind==='simple')used.simpleDeviceId=String(unit.id);
     else{
+      const additional=policy.neural&&used.complexDeviceIds.length===1;
       used.complexDeviceIds=[...used.complexDeviceIds,String(unit.id)];
-      if(remaining(operator,key)>0){used.droneActionsUsed++;cost='droneAction';}
+      if(additional)cost='reaction';
+      else if(policy.neural||remaining(operator,key)>0){used.droneActionsUsed++;cost='droneAction';}
       else{operator.actionUsed=true;cost='action';}
     }
     operator.droneControlV200=used;
@@ -43,11 +48,11 @@
   }
   function movementAllowed(unit,command){return Boolean(command&&!command.completed&&!command.movementClosedV200&&unit.equipmentType!=='turret');}
   function operationAllowed(unit,command){return Boolean(command&&!command.completed&&command.kindV200==='complex'&&!command.moduleUsed&&!unit.deviceOperationUsedV200);}
-  function finishOperation(unit){
+  function finishOperation(unit,allowSplitMovement=false){
     const command=unit.droneCommandV129;if(!command)return;
     command.moduleUsed=true;unit.deviceOperationUsedV200=true;
     // Movement can be before OR after the operation, never split around it.
-    if(Number(unit.movedThisTurn)>0){command.movementClosedV200=true;command.completed=true;}
+    if(Number(unit.movedThisTurn)>0&&!allowSplitMovement){command.movementClosedV200=true;command.completed=true;}
     if(unit.equipmentType==='turret')command.completed=true;
   }
   const api={maximum,remaining,device,epoch,ledger,reason,issue,movementAllowed,operationAllowed,finishOperation};

@@ -72,7 +72,11 @@
   function applyHeal(target,amount){
     if(!target||typeof target!=='object')return {before:0,after:0,applied:0};
     root.GRPGCombatTraumaV195?.ensure(target);
-    const before=Math.max(0,number(target.hpCurrent,0)),maximum=Math.max(before,number(target.hpMax,before));
+    const before=Math.max(0,number(target.hpCurrent,0));
+    const modifiers=Array.isArray(target.timedModifiersV122)?target.timedModifiersV122:[];
+    const locked=modifiers.find(row=>row.id==='grpg_locked_health');
+    const maximum=Math.max(before,number(target.hpMax,before)-Math.max(0,number(locked?.data204?.amount,0)));
+    if(modifiers.some(row=>row.states322?.blockHealthRecovery===true))return {before,after:before,applied:0,blocked:true};
     if(root.GRPGCombatStateV291?.cannotHeal(target))return {before,after:before,applied:0,blocked:true};
     const after=target.dead229?before:Math.min(maximum,before+Math.max(0,integer(Math.round(number(amount,0)),0)));target.hpCurrent=after;
     const conditions=target.conditionsV138||={};
