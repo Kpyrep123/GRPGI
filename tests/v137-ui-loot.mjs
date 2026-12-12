@@ -27,7 +27,7 @@ const html=fs.readFileSync(path.join(root,'renderer/index.html'),'utf8');
 w.document.write(html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,''));
 // Every renderer script is evaluated unmodified, in index.html order, sharing
 // browser-style lexical globals. Only OS/cloud/bootstrap boundaries are mocked.
-for(const m of html.matchAll(/<script src="\.\/([^"?]+)[^"]*"/g))(()=>{let source=fs.readFileSync(path.join(root,'renderer',m[1]),'utf8');if(m[1]==='scene-editor-v113.js')source=source.replace('// New module is DM-only;', 'window.__sceneTestV137={local,applyStore,visibleHexCells112,showLootOverlay118,startBoardPointer104,moveBoardPointer104,endBoardPointer104,renderSounds104,transferLootV137,scenePlayersV137,placeUnit104,tokenMoveCells,lootContextMenuV137};\n  // New module is DM-only;');vm.runInContext(source,context,{filename:m[1]});})();
+for(const m of html.matchAll(/<script src="\.\/([^"?]+)[^"]*"/g))(()=>{let source=fs.readFileSync(path.join(root,'renderer',m[1]),'utf8');if(m[1]==='scene-editor-v113.js')source=source.replace('// New module is DM-only;', 'window.__sceneTestV137={autoNpc,npcDice,npcFields,combatModalBase225,lootInventory,showMapLoot,local,applyStore,visibleHexCells112,showLootOverlay118,startBoardPointer104,moveBoardPointer104,endBoardPointer104,renderSounds104,transferLootV137,scenePlayersV137,placeUnit104,tokenMoveCells,lootContextMenuV137};\n  // New module is DM-only;');vm.runInContext(source,context,{filename:m[1]});})();
 
 
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
@@ -85,7 +85,7 @@ for(const test of [
  assert.equal(rules.layout(user).weight,run('window.GRPGInventoryV113.layout(window.fixture).weight'));
 }
 console.log('PASS client/server parity: weight, geometry, stacking, equipped backpack, zero-size documents and stat modifiers');
-run(`window.__sceneTestV137.applyStore({scenes:{s:{id:'s',name:'Test',width:40,height:30,fogMode:'off',assets:[],templates:[]}},runtimes:{s:{tokens:[{id:'corpse',npcId:'n',name:'Corpse',x:2,y:2,hpCurrent:0,hpMax:5,combatInventoryV120:[{itemId:'b',qty:1}],lootStateV118:{searched:true,items:[{itemId:'a',qty:1},{itemId:'a',qty:1}]}},{id:'player',playerId:'p',name:'Player',x:4,y:4,hpCurrent:10,hpMax:10},{id:'player2',playerId:'p',name:'Player duplicate',x:5,y:4,hpCurrent:10,hpMax:10}]}},selectedSceneId:'s',rangeSchema:109,cameraSchema:109});window.__sceneTestV137.local.loaded=true;window.__sceneTestV137.local.ui.palette='units';Combat.render();`);
+run(`window.__sceneTestV137.applyStore({scenes:{s:{id:'s',mode:'standard',name:'Test',width:40,height:30,fogMode:'off',assets:[],templates:[]}},runtimes:{s:{tokens:[{id:'corpse',npcId:'n',name:'Corpse',x:2,y:2,hpCurrent:0,hpMax:5,npcGearV287:{schema:1,equipmentSlots:{}},combatInventoryV120:[{itemId:'b',qty:1}],lootStateV118:{searched:true,items:[{itemId:'a',qty:1},{itemId:'a',qty:1}]}},{id:'player',playerId:'p',name:'Player',x:4,y:4,hpCurrent:10,hpMax:10},{id:'player2',playerId:'p',name:'Player duplicate',x:5,y:4,hpCurrent:10,hpMax:10}]}},selectedSceneId:'s',rangeSchema:109,cameraSchema:109});window.__sceneTestV137.local.loaded=true;window.__sceneTestV137.local.ui.palette='units';Combat.render();`);
 assert.deepEqual(clone(run('window.__sceneTestV137.scenePlayersV137("s").map(u=>u.id)')),['p']);
 let scroll=w.document.querySelector('.scene-unit-scroll-v105');scroll.scrollTop=317;
 run("window.__sceneTestV137.placeUnit104('npc','n',{x:8,y:8})");assert.equal(w.document.querySelector('.scene-unit-scroll-v105').scrollTop,317);
@@ -97,6 +97,27 @@ function eventFor(id,x,y,shiftKey=true,type='pointerdown'){
  return{target:node,clientX:x,clientY:y,button:0,pointerId:1,shiftKey,type,preventDefault(){},stopPropagation(){},stopImmediatePropagation(){}};
 }
 const api=w.__sceneTestV137;api.local.ui.pendingPlacement=null;api.local.ui.action='select';
+const npc={npcId:'n'},player={playerId:'p'};
+assert.equal(api.autoNpc(npc),true);
+assert.equal(api.autoNpc(player),false);
+assert.equal(api.npcDice('2д1 + 4 - 1'),5);
+assert.equal(api.npcDice('d4 + сила'),null);
+const fields=api.npcFields([{unit:npc},{unit:player},{unit:npc,dice:'d4'}],['attack','defense','damage']);
+assert.ok(fields.attack>=1&&fields.attack<=20&&fields.damage>=1&&fields.damage<=4&&!('defense' in fields));
+const auto=await api.combatModalBase225({automatic:{die:4},body:'<input name="die" type="number">',read:f=>Number(f.elements.die.value)});
+assert.equal(auto,4);
+const mixed=api.combatModalBase225({automatic:fields,body:'<input name="attack"><input name="defense"><input name="damage">'});
+assert.equal(w.document.querySelector('input[name=attack]').readOnly,true);
+assert.equal(w.document.querySelector('input[name=defense]').readOnly,false);
+w.document.querySelector('[data-lua-decline-v119]').click();
+assert.equal(await mixed,null);
+api.showMapLoot();
+assert.ok(w.document.querySelector('[data-map-loot] [data-loot-token-v137="corpse"]'));
+api.lootInventory('s','corpse','a','p',2,[]);
+assert.ok(w.document.querySelector('dialog.loot-inventory').textContent.includes('Надето'));
+w.document.querySelector('dialog.loot-inventory footer button').click();
+w.document.querySelector('[data-map-loot]').remove();
+console.log('PASS NPC dice, mixed manual roll, map loot and inventory preview');
 let count=run('Combat.getRuntime().tokens.length'),original=clone(run('Combat.getRuntime().tokens.find(t=>t.id==="corpse")'));
 api.startBoardPointer104(eventFor('corpse',20,20));api.endBoardPointer104({type:'pointerup',pointerId:1});assert.equal(run('Combat.getRuntime().tokens.length'),count);
 api.startBoardPointer104(eventFor('corpse',20,20));api.moveBoardPointer104(eventFor('corpse',100,80));api.endBoardPointer104({type:'pointerup',pointerId:1});
@@ -135,6 +156,16 @@ run("PlayerSync.shouldIsolateUsersFromSnapshot=()=>false;Combat.getRuntime().tok
 const quick=await Promise.all([api.transferLootV137('s','corpse','a','p'),api.transferLootV137('s','corpse','b','p')]);assert.ok(quick.every(r=>r.ok));
 assert.equal(run('Combat.getRuntime().tokens.find(t=>t.id==="corpse").lootStateV118.items.length'),0);
 console.log('PASS rapid transfers from one corpse serialize through confirmation and scene save');
+run("Combat.getRuntime().tokens.find(t=>t.id==='corpse').lootStateV118={searched:true,items:[{itemId:'b',qty:1}]}");
+api.lootInventory('s','corpse','b','p',1,[]);
+const dlg=w.document.querySelector('dialog.loot-inventory');
+[...dlg.querySelectorAll('button')].find(b=>b.textContent.includes('Надеть: Броня')).click();
+assert.ok(dlg.querySelector('section').textContent.includes('Броня ёлка'));
+assert.equal(run("App.state.users.p.equipmentSlots.armor||''"),'');
+await dlg.querySelector('footer .primary').onclick();
+assert.equal(run("App.state.users.p.equipmentSlots.armor"),'a');
+assert.equal(run("Combat.getRuntime().tokens.find(t=>t.id==='corpse').lootStateV118.items.length"),0);
+console.log('PASS recipient draft equips armor and commits before loot');
 
 
 await w.happyDOM.abort();fs.rmSync(scratch,{recursive:true,force:true});

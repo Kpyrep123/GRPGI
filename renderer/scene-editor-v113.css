@@ -785,3 +785,12 @@ body.combat-stability-v108 #gm-dock-btn {
 .player-scene-token-name-v104 { font-size: 8px; }
 
 .scene-live-status { color:#e7ca91; font-size:10px; max-width:32ch; overflow-wrap:anywhere; }
+
+dialog.loot-inventory{width:min(660px,92vw);max-height:85vh;overflow:auto;background:#151411;color:#e3ddcf;border:1px solid #85704e;padding:20px}
+.loot-inventory::backdrop{background:#000a}
+.loot-inventory section{margin:8px 0 16px}
+.loot-inventory section>div,.loot-inventory footer{display:flex;align-items:center;gap:6px;flex-wrap:wrap;border-top:1px solid #ffffff18;padding:5px 0}
+.loot-inventory span{flex:1 1 190px}
+.loot-inventory button{font-size:12px;padding:5px 9px;min-height:30px}
+.loot-inventory footer{justify-content:flex-end;position:sticky;bottom:0;background:#151411}
+.scene-loot-overlay-v118[data-map-loot] .scene-loot-window-v118{overflow:auto;max-height:85vh}
