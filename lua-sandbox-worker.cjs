@@ -8,7 +8,7 @@ const SUPPORTED_HOOKS = Object.freeze([
   'ModifyEquipmentBaseStat','ModifyEquipmentEffectiveStat','BeforeAberrationApply',
   'BeforeRoll','AfterRoll','OnKnockedDown','OnStandUp','OnForcedMove',
   'OnActionDeclared','OnActionFinished','BeforeAttackRoll','AfterAttackRoll','OnAttackResolved','OnMiss','OnDamageApplied','OnHealApplied','OnMoveStart','OnMoveStep','OnMoveEnd','OnPositionChanged','OnUnitEnter','OnUnitLeave','OnConditionChanged','OnModifierChanged','OnRoundStart','OnRoundEnd','OnBattleStart','OnSceneStart','GetCostMode','GetEventScope',
-  'OnAttackDeclared',
+  'OnAttackDeclared','BeforeDefenseReroll','AfterAttackOutcome','OnReactionSpent','BeforeKnockdown',
   'OnShotFired',
   'BeforeAttackStart',
   'OnHit',
@@ -107,6 +107,20 @@ function Unit:GetName() return tostring(self.__data.name or self.__unitId) end
 function Unit:IsPlayer() return tostring(self.__data.kind or '') == 'player' end
 function Unit:IsNPC() return tostring(self.__data.kind or '') == 'npc' end
 function Unit:IsAlive() return self:GetHealth() > 0 end
+function Unit:IsDead() return self.__data.dead == true end
+function Unit:CanRecoverHealth() return not self:IsDead() and self.__data.healthRecoveryBlocked~=true end
+function Unit:IsDeviceLinked() return self.__data.linkedDevice == true end
+function Unit:IsDrone() return self.__data.kind=='drone' end
+function Unit:IsTurret() return self.__data.kind=='turret' end
+function Unit:WeaponNeedsPreparation(slot)
+  for _,item in ipairs(self:GetEquippedItems()) do
+    if item.slot==slot then return item.needsPreparation==true end
+  end
+  return false
+end
+function PrepareWeapon(unit,slot)
+  return __push({kind='prepare_weapon312',unitId=__id(unit),slot=tostring(slot)})
+end
 function Unit:GetHealth() return __num(self.__data.hpCurrent) end
 function Unit:GetMaxHealth() return __num(self.__data.hpMax) end
 function Unit:GetInjuryPoints() return math.max(0, math.min(10, math.floor(__num(self.__data.injuryPoints)))) end
@@ -411,8 +425,26 @@ function RequestReroll(reason)
 end
 function ModifyPhysicalCover(amount) return __push({kind='cover312',amount=__num(amount)}) end
 function IgnorePhysicalCover() return __push({kind='cover312',ignore=true}) end
-function BlockShield(unit,slot,amount)
-  return __push({kind='shield_block312',unitId=__id(unit),slot=tostring(slot or 'secondaryWeapon'),amount=amount~=nil and math.max(0,__num(amount)) or nil})
+function AddPrimaryDamage(amount)
+  return __push({kind='add_primary_damage312',amount=__num(amount)})
+end
+function ConsumeInventoryItem(unit,item,amount)
+  return __push({kind='consume_inventory312',unitId=__id(unit),itemId=tostring(item),amount=math.max(1,math.floor(__num(amount,1)))})
+end
+function ConsumeLoadedAmmo(unit,item,ammo)
+  return __push({kind='consume_loaded312',unitId=__id(unit),itemId=tostring(item),ammoId=tostring(ammo)})
+end
+function RepairItem(unit,slot)
+  return __push({kind='repair_item312',unitId=__id(unit),slot=tostring(slot)})
+end
+function LoseHealth(unit,amount,spec)
+  return __push({kind='lose_health312',unitId=__id(unit),amount=math.max(0,__num(amount)),lockHealing=type(spec)=='table' and spec.lockHealing==true})
+end
+function ReplaceDefenseRoll(natural)
+  return __push({kind='replace_defense_roll312',natural=math.max(1,math.min(20,math.floor(__num(natural))))})
+end
+function BlockShield(unit,slot,amount,damageType)
+  return __push({kind='shield_block312',unitId=__id(unit),slot=tostring(slot or 'secondaryWeapon'),amount=amount~=nil and math.max(0,__num(amount)) or nil,damageType=damageType})
 end
 function MoveRoute(unit,point,spec)
   spec=type(spec)=='table' and spec or {};if type(point)~='table' then error('MoveRoute ожидает Vector') end
@@ -486,7 +518,7 @@ function ApplyModifier(caster, target, spec)
     end
   end
   if tostring(spec.property or '') ~= '' then effects[#effects + 1] = ModifierEffect(spec.property, spec.value, spec.operation, spec.statRef) end
-  return __push({ kind = 'apply_modifier', sourceId = __id(caster), targetId = target:GetId(), modifierId = tostring(spec.id or spec.name or ''), name = tostring(spec.name or spec.id or 'Lua-модификатор'), duration = math.max(1, math.floor(__num(spec.duration, 1))), effects = effects, states322={cannotHeal=type(spec.states)=='table' and spec.states.cannotHeal==true}, onTurnStartDamage = math.max(0, __num(spec.onTurnStartDamage)), onTurnStartHeal = math.max(0, __num(spec.onTurnStartHeal)), stacks204=math.max(1,math.floor(__num(spec.stacks,1))), data204=spec.data or {}, duration204=type(spec.duration)=='table' and spec.duration or nil })
+  return __push({ kind = 'apply_modifier', sourceId = __id(caster), targetId = target:GetId(), modifierId = tostring(spec.id or spec.name or ''), name = tostring(spec.name or spec.id or 'Lua-модификатор'), duration = math.max(1, math.floor(__num(spec.duration, 1))), effects = effects, states322={cannotHeal=type(spec.states)=='table' and spec.states.cannotHeal==true,ignoreInjury=type(spec.states)=='table' and spec.states.ignoreInjury==true,blockHealthRecovery=type(spec.states)=='table' and spec.states.blockHealthRecovery==true}, onTurnStartDamage = math.max(0, __num(spec.onTurnStartDamage)), onTurnStartHeal = math.max(0, __num(spec.onTurnStartHeal)), stacks204=math.max(1,math.floor(__num(spec.stacks,1))), data204=spec.data or {}, duration204=type(spec.duration)=='table' and spec.duration or nil })
 end
 function RemoveModifier(target, modifierId)
   target = __unit(target)
@@ -667,6 +699,7 @@ print = function(...) local rows = {}; for index = 1, select('#', ...) do rows[#
 
 local rawParams = __input.params or {}
 local params = {
+  initiativeBatch = rawParams.initiativeBatch312,
   event = tostring(rawParams.event or ''),
   activeUnit = __unit(rawParams.activeUnitId312), ownTurn = __num(rawParams.ownTurn312),
   rollContext = rawParams.rollContext312 or nil, weaponAction = rawParams.action312 or nil, shot = rawParams.shot312 or nil, cover = rawParams.cover312 or nil, damageStage = rawParams.damageStage312 or nil, explosion = rawParams.explosion312 or nil, deviceCommand = rawParams.deviceCommand312 or nil, preparedAction = rawParams.prepared312 or nil, route = rawParams.route312 or nil,

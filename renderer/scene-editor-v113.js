@@ -135,6 +135,8 @@
   const normalizeAssetBefore104 = normalizeCombatAsset;
   normalizeCombatAsset = function(asset = {}) {
     const next = normalizeAssetBefore104(asset);
+    next.sensorSignal312=['active','passive'].includes(asset.sensorSignal312)?asset.sensorSignal312:'';
+    next.sensorShielded312=asset.sensorShielded312===true;
     next.blockMovement = Boolean(asset.blockMovement);
     next.difficultTerrain = Boolean(asset.difficultTerrain);
     next.coverType = normalizeCoverType120(asset.coverType);
@@ -564,7 +566,7 @@
     }
     if(command==='battle'){
       const units=runtime.tokens.filter(t=>num(t.hpCurrent)>0&&!isControlledDevice200(t)&&!memberOut194(t));if(!units.length){Toast.show('Добавьте участников боя','info');return;}
-      const rolls=await combatModal119({rolls225:units.map(unit=>({unit,type:'initiative',attribute:'will',purpose:'initiative',bonus:initiativeBonus195(unit)})),rollValue225:(value,index)=>value[index],title:'Новый бой',subtitle:'Новая инициатива и бюджеты хода. Реальные ресурсы сохраняются. Введите физические d20; бонус участника прибавляется автоматически.',body:units.map((t,i)=>`<label class="field">${html(t.name)} · бонус ${initiativeBonus195(t)}<input class="input" type="number" min="1" max="20" required name="initiative191_${i}"/></label>`).join(''),confirm:'НАЧАТЬ НОВЫЙ БОЙ',decline:'ОТМЕНИТЬ',read:form=>units.map((t,i)=>Number(form.elements['initiative191_'+i].value))});
+      const rolls=await combatModal119({initiativeBatch312:true,rolls225:units.map(unit=>({unit,type:'initiative',attribute:'will',purpose:'initiative',bonus:initiativeBonus195(unit)})),rollValue225:(value,index)=>value[index],title:'Новый бой',subtitle:'Новая инициатива и бюджеты хода. Реальные ресурсы сохраняются. Введите физические d20; бонус участника прибавляется автоматически.',body:units.map((t,i)=>`<label class="field">${html(t.name)} · бонус ${initiativeBonus195(t)}<input class="input" type="number" min="1" max="20" required name="initiative191_${i}"/></label>`).join(''),confirm:'НАЧАТЬ НОВЫЙ БОЙ',decline:'ОТМЕНИТЬ',read:form=>units.map((t,i)=>Number(form.elements['initiative191_'+i].value))});
       if(!rolls)return;const backup=clone(collectStoreFromRuntime());
       try{resetSession193('battle');units.forEach((t,i)=>{recordInitiative229(t,num(rolls[i]));t.initiativeOverrideV147=true;t.initiativeBattle193=session.battleId;t.reactionUsedV119=false;});Combat.syncInitiative(scene.id,true);await checkpointCombat120('Новый бой',false);}catch(error){if(!recovery194)applyStore(backup);throw error;}
       await lifecycle204('OnBattleStart');const first=Combat.getCurrentTurnToken();if(first){startOwnTurn199(first);Combat.selectedObject={kind:'token',id:first.id};const effects={damage:0,effects:[]};await processCriticalTurn229(first,'start');await applyDelayedHits256(first);if(!conditionStateV138(first).unconscious)await emit204('OnTurnStart',first,{caster:first,attacker:first,target:first,targets:[first],event:'OnTurnStart'},effects);flushLuaEffects119(effects);await checkpointCombat120('Начало хода нового боя',true);}Combat.render();
@@ -859,7 +861,7 @@
     }else{
       const units=runtime.tokens.filter(t=>num(t.hpCurrent)>0&&!isControlledDevice200(t)&&!memberOut194(t));
       if(!units.length){Toast.show('Добавьте участников боя','info');return;}
-      const rolls=await combatModal119({rolls225:units.map(unit=>({unit,type:'initiative',attribute:'will',purpose:'initiative',bonus:initiativeBonus195(unit)})),rollValue225:(value,index)=>value[index],title:'Начать бой',subtitle:'Введите физические броски инициативы. К каждому прибавляется Воля и модификаторы участника.',body:units.map((t,i)=>`<label class="field">${html(t.name)} · бонус ${initiativeBonus195(t)}<input class="input" required type="number" min="1" max="20" name="initiative191_${i}"/></label>`).join(''),confirm:'НАЧАТЬ БОЙ',decline:'ОТМЕНИТЬ',read:form=>units.map((t,i)=>Number(form.elements['initiative191_'+i].value))});
+      const rolls=await combatModal119({initiativeBatch312:true,rolls225:units.map(unit=>({unit,type:'initiative',attribute:'will',purpose:'initiative',bonus:initiativeBonus195(unit)})),rollValue225:(value,index)=>value[index],title:'Начать бой',subtitle:'Введите физические броски инициативы. К каждому прибавляется Воля и модификаторы участника.',body:units.map((t,i)=>`<label class="field">${html(t.name)} · бонус ${initiativeBonus195(t)}<input class="input" required type="number" min="1" max="20" name="initiative191_${i}"/></label>`).join(''),confirm:'НАЧАТЬ БОЙ',decline:'ОТМЕНИТЬ',read:form=>units.map((t,i)=>Number(form.elements['initiative191_'+i].value))});
       if(!rolls)return;
       resetSession193('battle');
       units.forEach((t,i)=>{recordInitiative229(t,rolls[i]);t.initiativeOverrideV147=true;t.initiativeBattle193=local.store.session193.battleId;});
@@ -1103,10 +1105,13 @@
   const createPlayerBefore195=createPlayerCombatToken;
   createPlayerCombatToken=function(playerId){const token=createPlayerBefore195(playerId),profile=App.state?.users?.[playerId]||PLAYER_TEMPLATES?.[playerId];if(token&&profile?.traumaV195?.schema===195)token.traumaV195=Trauma195.normalize(profile.traumaV195);if(token)restoreCombatState093(token,profile?.combatState093);return token;};
   function injurySeverity129(token={}){return Trauma195.ensure(token).degree;}
-  function injuryCheckPenalty129(token={}){return Trauma195.effects(token).checkPenalty;}
-  function injuryDisadvantage129(token={}){return Trauma195.effects(token).disadvantage;}
-  function injurySpeed129(base,token={}){return Trauma195.speed(base,token);}
-  function reactionBlocked195(token={}){return Trauma195.effects(token).noReaction||restriction312(token,'no_reactions');}
+  function injuryEffects129(token={}){
+    return Trauma195.effects(list(token.timedModifiersV122).some(row=>row.states322?.ignoreInjury===true)?0:token);
+  }
+  function injuryCheckPenalty129(token={}){return injuryEffects129(token).checkPenalty;}
+  function injuryDisadvantage129(token={}){return injuryEffects129(token).disadvantage;}
+  function injurySpeed129(base,token={}){return list(token.timedModifiersV122).some(row=>row.states322?.ignoreInjury===true)?base:Trauma195.speed(base,token);}
+  function reactionBlocked195(token={}){return injuryEffects129(token).noReaction||restriction312(token,'no_reactions');}
   function reactionAvailable195(token={}){
     if(isControlledDevice200(token))return false;
     const conditions=conditionStateV138(token);
@@ -1122,7 +1127,7 @@
     return (reaction ? reaction.value>0 : !token.reactionUsedV119)
       &&token.reactionWithheld204!==Lua204.epoch('turn',epoch);
   }
-  function heavyBlocked195(token={}){return Trauma195.effects(token).noHeavyWeapon;}
+  function heavyBlocked195(token={}){return injuryEffects129(token).noHeavyWeapon;}
   function initiativeBonus195(token={}){return num(token.initiativeBonus,token.initiative)-checkPenalty199(token)+(helpFor229(token,'initiative')?.bonus||0);}
   function recordInitiative229(token,roll){
     token.initiative=roll+initiativeBonus195(token);
@@ -1159,6 +1164,25 @@
     updatePlayerHp105(token);
     await conditionEvents225(token,priorConditions225,{attacker:source,caster:source,reason204:name});
     await emit204('OnDamageApplied',token,{attacker:source,caster:source,target:token,targets:[token],damage:result.applied,hpLost204:result.applied,rawDamage204:options.rawDamage??amount,absorbed204:options.absorbed||0,damageType:options.damageType||'kinetic',sourceName:name,explosion312:options.explosion312,...attackTotals119(options)});
+    return result;
+  }
+  async function resolveAttackWithReactions312(options,context,effects,entered){
+    const rules=window.GRPGCombatRulesV119;
+    const state={damage:0,effects,attackBonus:options.attackBonus,defenseBonus:options.defenseBonus};
+    let result=rules.resolveManualAttack(options);
+    if(result.hit&&result.attackDie!==20&&!entered.defenseRerolled312&&options.defenseRoll>0&&list(entityForToken(context.target)?.skills).includes('skill_grpg_pain_threshold_v6')){
+      await chooseReaction119('BeforeDefenseReroll',{...context,...attackTotals119(result),attackRoll:options.attackRoll,defenseRoll:options.defenseRoll,hit:true},state);
+      if(state.defenseRoll312){
+        entered.defenseRerolled312=true;
+        options.defenseRoll=state.defenseRoll312;
+        entered.defenseRoll=state.defenseRoll312;
+        result=rules.resolveManualAttack(options);
+      }
+    }
+    if(!result.hit&&!result.fumble&&context.weapon?.weaponCategory==='heavy'&&list(entityForToken(context.attacker)?.skills).includes('skill_grpg_arquebusier_recoil_v6')){
+      await chooseReaction119('AfterAttackOutcome',{...context,...attackTotals119(result),attackRoll:options.attackRoll,defenseRoll:options.defenseRoll,hit:false},state);
+      if(state.attackBonus!==options.attackBonus)result=rules.resolveManualAttack({...options,attackBonus:state.attackBonus});
+    }
     return result;
   }
   function attackTotals119(result={}) {
@@ -1252,7 +1276,22 @@
   function injuryReminder195(token){const e=Trauma195.effects(token||{});return Trauma195.ensure(token).injuryPoints?`<div class="small-note scene-injury-note-v195">Травма ${e.degree} — ${Trauma195.ensure(token).injuryPoints}/10: ${html(INJURY_LABELS_V129[e.degree]||'без штрафов')}. Штраф относится к проверкам; ввод урона сам по себе не уменьшается.</div>`:'';}
   function operatorForDrone129(drone,runtime=Combat.getRuntime()){return list(runtime?.tokens).find(row=>String(row.id)===String(drone?.operatorTokenIdV129||drone?.droneCommandV129?.operatorTokenId||''))||null;}
   function operatorIntelligence129(operator){const entity=entityForToken(operator)||{},computed=window.GRPGStatsV113?.compute?.(entity,{kind:operator?.npcId?'npc':'player',inCombat:true,temporaryModifiers:timedStatModifiers122(operator)})||{};return Math.max(0,Math.trunc(num(computed.abilities?.intelligence??entity.abilities?.intelligence??entity.abilityBase?.intelligence,0)));}
+  function hasDroneImplant312(operator,id){
+    const entity=entityForTokenBase311(operator);
+    const implants=list(entity?.implantSlots?.length?entity.implantSlots:entity?.installedImplantIds);
+    const index=implants.indexOf(id);
+    return index>=0&&!itemBrokenV138(operator,equipmentItem105(id),'implant:'+index);
+  }
+  function hasShepherd312(operator){
+    return hasDroneImplant312(operator,'rule_implant_drone_neural_interface')&&hasDroneImplant312(operator,'implant_shepherd_distributed_interface');
+  }
   function droneLinkState129(drone,operator=operatorForDrone129(drone),scene=Combat.getScene()){
+    const current=unlimitedDroneLink129(drone,operator,scene);
+    if(!current.ok||!isDroneToken129(drone)||!hasShepherd312(operator))return current;
+    const linked=linkedDrones129(operator).filter(row=>unlimitedDroneLink129(row,operator,scene).ok);
+    return linked.slice(0,3).some(row=>row.id===drone.id)?current:{ok:false,reason:'Все три канала Shepherd заняты'};
+  }
+  function unlimitedDroneLink129(drone,operator,scene){
     if(!drone||!operator||!scene)return{ok:false,reason:'Оператор не назначен'};if(withdrawn194(operator)||withdrawn194(drone)||num(operator.hpCurrent)<=0||num(drone.hpCurrent)<=0||drone.destroyedV200)return{ok:false,reason:'Оператор или устройство недоступны'};const conditions=conditionStateV138(operator);if(conditions.stunned||conditions.unconscious||conditions.dying)return{ok:false,reason:'Оператор не способен управлять'};if(drone.linkJammedV129)return{ok:false,reason:'Связь заглушена'};
     const distance=hexDistancePoints109(scene,centerOf(operator),centerOf(drone));if(distance>30)return{ok:false,reason:`Вне дальности связи: ${hexLabel109(distance)} / 30 гекс.`};
     const cover=coverBetween120(scene,centerOf(operator),centerOf(drone));if(cover.blocksAttack||sightSegmentBlocked105(scene,centerOf(operator),centerOf(drone),[operator.id,drone.id]))return{ok:false,reason:'Связь перекрыта полным укрытием'};
@@ -1286,10 +1325,15 @@
     if(!token||num(token.hpCurrent)<=0||withdrawn194(token)||!activeMap193())return false;
     const conditions=conditionStateV138(token);if(token.dead229||conditions.stunned||conditions.unconscious||conditions.dying)return false;
     if(!inBattle191())return Boolean(Combat.isDm()&&!token.destroyedV200);
-    if(isControlledDevice200(token))return window.GRPGCombatDevicesV200.operationAllowed(token,activeDroneCommand129(token));
+    if(isControlledDevice200(token))return !deviceSuppressed312(token)&&window.GRPGCombatDevicesV200.operationAllowed(token,activeDroneCommand129(token));
     return Boolean(Combat.canActWithToken?.(token));
   }
-  function completeDroneModule129(token){if(isControlledDevice200(token))window.GRPGCombatDevicesV200.finishOperation(token);}
+  function completeDroneModule129(token,nonAttacking=false){
+    if(!isControlledDevice200(token))return;
+    const operator=operatorForDrone129(token);
+    const splitMovement=nonAttacking&&isDroneToken129(token)&&list(entityForToken(operator)?.skills).includes('skill_grpg_ariadne_thread_v4');
+    window.GRPGCombatDevicesV200.finishOperation(token,splitMovement);
+  }
   function tokenDefense105(token) {
     if (!token) return 10;
     if (token.armorClassOverrideV120 && num(token.armorClass, 0) > 0) return num(token.armorClass, 10);
@@ -1490,11 +1534,17 @@
     if(!weapon&&!token.playerId&&token.weaponId)weapon=equipmentItem105(token.weaponId);
     return weapon||normalizeEquipmentItemV2({id:'__unarmed_v122',name:'Безоружная атака',type:'weapon',weaponCategory:'melee',damage:'1',hitBonus:0,range:1,rapidFireShots:1,isUnarmedV122:true});
   }
-  function rapidFireShots122(weapon={}){return Math.max(1,Math.trunc(num(weapon.rapidFireShots??weapon.burstShots,1)));}
+  function deviceOverload312(token){
+    const overload=list(token?.timedModifiersV122).find(row=>row.id==='grpg_order66_overload');
+    return clamp104(Math.trunc(num(overload?.data204?.extraShots)),0,2);
+  }
+  function rapidFireShots122(weapon={},actor){
+    return Math.max(1,Math.trunc(num(weapon.rapidFireShots??weapon.burstShots,1)))+deviceOverload312(actor);
+  }
   function weaponMalfunction122(token,weapon,slot){return Boolean(token?.weaponMalfunctionsV122?.[String(weapon?.id||'')]||jamState258(token,weapon,slot)?.jammed);}
   async function applyWeaponFumble196(attacker,weapon){
     attacker.burstStateV122=null;
-    if(weapon.isUnarmedV122){const before=clone(conditionStateV138(attacker));setConditionV138(attacker,'prone',true);attacker.reactionUsedV119=true;await conditionEvents225(attacker,before,{reason204:'fumble'});return;}
+    if(weapon.isUnarmedV122){const before=clone(conditionStateV138(attacker));if(await canKnockDown312(attacker,{reason204:'fumble'}))setConditionV138(attacker,'prone',true);attacker.reactionUsedV119=true;await conditionEvents225(attacker,before,{reason204:'fumble'});return;}
     // Natural 1 causes wear, never an automatic jam. Unconfigured limits keep a recorded wear count.
     if(attacker.faunaId)return;
     const slot=equippedEntriesV138(attacker).find(row=>String(row.item.id)===String(weapon.id))?.slot||'',state=itemRuntimeStateV138(attacker,weapon,slot);
@@ -1640,7 +1690,7 @@
     const computed=window.GRPGStatsV113?.compute?.({...entity,baseStats:{...(entity.baseStats||{}),carryBase:5},carryBase:5},{kind:token?.npcId?'npc':'player',inCombat:true,temporaryModifiers:timedStatModifiers122(token)})||{};
     let base;
     if(token?.moveRangeOverrideV122&&num(token.moveRange)>0)base=num(token.moveRange);
-    else if(mechanical)base=num(equipmentItem105(token.equipmentItemId)?.unitMoveRange);
+    else if(mechanical)base=num(equipmentItem105(token.equipmentItemId)?.unitMoveRange)+deviceOverload312(token);
     else if(computed.values?.movement!=null&&(token?.playerId||token?.npcId))base=num(computed.values.movement);
     else base=num(token?.moveRange)>0?num(token.moveRange):num(combatConfig(entity).moveRange,DEFAULT_MOVE_WORLD);
     let weight=0;
@@ -1847,8 +1897,10 @@
     return weapon?.weaponCategory!=='melee'&&window.GRPGUnitSizeV184.distance(token,target)>shotBaseRange229(token,weapon,slot)+1e-6;
   }
   function postureDefense229(attacker,target,weapon){
-    if(!target?.proneV122)return 0;
-    return weapon?.weaponCategory!=='melee'&&window.GRPGUnitSizeV184.distance(attacker,target)>3?1:0;
+    const grapple=target?.luaCombat312?.grapple;
+    const grapplePenalty=grapple?.role==='target'&&grapple.otherId!==attacker.id?2:0;
+    const proneBonus=target?.proneV122&&weapon?.weaponCategory!=='melee'&&window.GRPGUnitSizeV184.distance(attacker,target)>3?1:0;
+    return proneBonus-grapplePenalty;
   }
   function postureAttack229(target,weapon){return target?.proneV122&&weapon?.weaponCategory==='melee'?2:0;}
   function weaponDisadvantage229(token,weapon){
@@ -2211,9 +2263,10 @@
   }
   function truncateHexPath108(path,maxCells,moverId=''){
     const scene=Combat.getScene(),maxCost=maxCells===Infinity?Infinity:Math.max(0,Math.floor(num(maxCells,0)+1e-6));let cost=0,used=0;
-    for(let index=1;index<path.length;index++){const next=terrainCostAt122(scene,path[index]);if(cost+next>maxCost)break;cost+=next;used=index;}
+    const mover=moverId?tokenById119(moverId):null;
+    for(let index=1;index<path.length;index++){const next=movementStepCost312(scene,path[index],mover);if(cost+next>maxCost)break;cost+=next;used=index;}
     while(used>0&&moverId&&movementBlockedAt(scene,path[used].x,path[used].y,moverId,hexMetrics107().tokenSize*.18)){
-      cost-=terrainCostAt122(scene,path[used]);used--;
+      cost-=movementStepCost312(scene,path[used],mover);used--;
     }
     const points=path.slice(0,used+1),steps=Math.max(0,path.length-1);
     return {points,steps:used,cost,limited:used<steps,end:points[points.length-1]||path[0]};
@@ -2766,6 +2819,8 @@
       <div class="cols2"><div class="field"><label>Поворот</label><input class="input" type="number" name="rotation" value="${num(o.rotation)}"/></div><div class="field"><label>Прозрачность</label><input class="input" type="number" min=".05" max="1" step=".05" name="opacity" value="${num(o.opacity,1)}"/></div></div>
       <div class="field"><label>Вид защиты</label><select class="select" name="coverType"><option value="none" ${normalizeCoverType120(o.coverType)==='none'?'selected':''}>Не является укрытием</option><option value="weak" ${normalizeCoverType120(o.coverType)==='weak'?'selected':''}>Слабое укрытие (+1)</option><option value="partial" ${normalizeCoverType120(o.coverType)==='partial'?'selected':''}>Частичное укрытие (+2)</option><option value="good" ${normalizeCoverType120(o.coverType)==='good'?'selected':''}>Хорошее укрытие (+3)</option><option value="total" ${normalizeCoverType120(o.coverType)==='total'?'selected':''}>Полное укрытие</option><option value="concealment" ${normalizeCoverType120(o.coverType)==='concealment'?'selected':''}>Маскировка (помеха)</option></select></div>
       <div class="cols2"><div class="field"><label>Бонус укрытия</label><input class="input" type="number" min="0" step="1" name="coverArmorBonus" value="${num(o.coverArmorBonus,coverDefaults120(normalizeCoverType120(o.coverType)).armor)}"/></div><div class="field"><label>Твёрдость при простреле</label><input class="input" type="number" min="0" step="1" name="coverHardness" value="${num(o.coverHardness,0)}"/></div></div><div class="small-note">Засчитывается только между атакующим и целью. Используется один лучший бонус укрытия или физического щита.</div>
+      <div class="field"><label>Электроника</label><select class="select" name="sensorSignal312"><option value="">Нет</option><option value="active" ${o.sensorSignal312==='active'?'selected':''}>Активная</option><option value="passive" ${o.sensorSignal312==='passive'?'selected':''}>Пассивная</option></select></div>
+      ${checkbox('sensorShielded312',o.sensorShielded312,'Электроника экранирована')}
       ${checkbox('coverPenetrable',o.coverPenetrable,'Можно прострелить полное укрытие через Твёрдость')}${checkbox('difficultTerrain',o.difficultTerrain,'Труднопроходимая местность: вход в гекс стоит 2 движения')}${checkbox('blockMovement',o.blockMovement,'Блокирует движение')}${checkbox('blockSight',o.blockSight,'Блокирует обзор')}${checkbox('visibleToPlayers',o.visibleToPlayers!==false,'Виден игрокам')}
       <div class="row"><button class="primary" type="submit">ПРИМЕНИТЬ</button><button class="secondary" type="button" id="scene-save-template-v104">В ШАБЛОНЫ</button><button class="danger" type="button" data-scene-delete-object-v104="1">УДАЛИТЬ</button></div></form></aside>`;
     return `<aside class="scene-inspector-v104"><div class="scene-inspector-head-v104"><b>ЗОНА</b><span>${html(o.label||o.shape||'Зона')}</span></div><form class="scene-inspector-form-v104" data-object-form-v104="zone">
@@ -3085,7 +3140,7 @@
     if(sel.kind==='token'&&!activeMap193()){Toast.show('Ресурсы участника редактируются на действующей карте','info');return;}
     if(sel.kind==='token'){o.tactic290=String(fd.get('tactic290')||o.tactic290||'shooter');if(fd.has('group290'))o.group290=String(fd.get('group290')||'');o.name=String(fd.get('name')||o.name);editHp195(o,fd.get('hpMax'),fd.get('hpCurrent'));o.initiative=num(fd.get('initiative'));o.initiativeOverrideV147=true;o.armorClass=Math.max(0,num(fd.get('armorClass'),0));o.defense=Math.max(0,num(fd.get('defense'),0));o.armorClassOverrideV120=o.armorClass>0;o.defenseOverrideV120=o.defense>0;o.visionRange=Math.max(0,num(fd.get('visionRange')));o.moveRange=Math.max(0,num(fd.get('moveRange')));o.attackRange=Math.max(0,num(fd.get('attackRange')));o.visionRangeOverrideV122=o.visionRange>0;o.moveRangeOverrideV122=o.moveRange>0;o.attackRangeOverrideV122=o.attackRange>0;if(fd.has('weaponId'))o.weaponId=String(fd.get('weaponId')||'');if(fd.has('grenadeId'))o.grenadeId=String(fd.get('grenadeId')||'');o.visibleToPlayers=fd.get('visibleToPlayers')==='on';o.sharesVisionWithPlayers=fd.get('sharesVisionWithPlayers')==='on';o.hidden=fd.get('hidden')==='on';setConditionV138(o,'prone',fd.get('proneV122')==='on');setConditionV138(o,'dying',fd.get('conditionDyingV138')==='on');setConditionV138(o,'stabilized',fd.get('conditionStabilizedV138')==='on');setConditionV138(o,'stunned',fd.get('conditionStunnedV138')==='on');setConditionV138(o,'grappled',fd.get('conditionGrappledV138')==='on');setConditionV138(o,'unconscious',fd.get('conditionUnconsciousV138')==='on');setConditionV138(o,'handsBusy',fd.get('conditionHandsBusyV138')==='on');o.movementModeV138=['ground','flight','swim','climb'].includes(String(fd.get('movementModeV138')||''))?String(fd.get('movementModeV138')):'ground';o.locked=fd.get('locked')==='on';o.blockMovement=fd.get('blockMovement')==='on';Combat.syncInitiative(scene.id,false);if(o.playerId)updatePlayerHp105(o);}
     if(sel.kind==='token'&&isControlledDevice200(o)){o.linkJammedV129=fd.get('linkJammedV129')==='on';if(!runtime.battleStarted191&&fd.has('operator200')){const id=String(fd.get('operator200')||'');if(!id||runtime.tokens.some(t=>t.id===id&&!isControlledDevice200(t)))o.operatorTokenIdV129=id;}}
-    if(sel.kind==='asset'){o.name=String(fd.get('name')||o.name);o.w=clamp104(fd.get('w'),.25,40);o.h=clamp104(fd.get('h'),.25,40);o.rotation=num(fd.get('rotation'));o.opacity=clamp104(fd.get('opacity'),.05,1);o.coverType=normalizeCoverType120(fd.get('coverType'));const defaults=coverDefaults120(o.coverType);o.coverArmorBonus=Math.max(0,num(fd.get('coverArmorBonus'),defaults.armor));o.coverDefenseBonus=0;o.coverHardness=Math.max(0,num(fd.get('coverHardness'),0));o.coverPenetrable=fd.get('coverPenetrable')==='on';o.blockMovement=fd.get('blockMovement')==='on';o.difficultTerrain=fd.get('difficultTerrain')==='on';o.blockSight=o.coverType==='concealment'?false:((o.coverType==='total'&&!o.coverPenetrable)||fd.get('blockSight')==='on');o.visibleToPlayers=fd.get('visibleToPlayers')==='on';}
+    if(sel.kind==='asset'){o.sensorSignal312=['active','passive'].includes(fd.get('sensorSignal312'))?fd.get('sensorSignal312'):'';o.sensorShielded312=fd.has('sensorShielded312');o.name=String(fd.get('name')||o.name);o.w=clamp104(fd.get('w'),.25,40);o.h=clamp104(fd.get('h'),.25,40);o.rotation=num(fd.get('rotation'));o.opacity=clamp104(fd.get('opacity'),.05,1);o.coverType=normalizeCoverType120(fd.get('coverType'));const defaults=coverDefaults120(o.coverType);o.coverArmorBonus=Math.max(0,num(fd.get('coverArmorBonus'),defaults.armor));o.coverDefenseBonus=0;o.coverHardness=Math.max(0,num(fd.get('coverHardness'),0));o.coverPenetrable=fd.get('coverPenetrable')==='on';o.blockMovement=fd.get('blockMovement')==='on';o.difficultTerrain=fd.get('difficultTerrain')==='on';o.blockSight=o.coverType==='concealment'?false:((o.coverType==='total'&&!o.coverPenetrable)||fd.get('blockSight')==='on');o.visibleToPlayers=fd.get('visibleToPlayers')==='on';}
     if(sel.kind==='zone'){if(o.shape==='polygon'&&fd.has('zoneElevation233')){const level=fd.get('zoneElevation233');if(level==='')delete o.elevation233;else o.elevation233=Number(level);}o.label=String(fd.get('label')||'');o.color=String(fd.get('color')||o.color);if(!['wall','polygon'].includes(o.shape)){o.w=clamp104(fd.get('w'),.25,60);o.h=clamp104(fd.get('h'),.25,60);}else if(o.shape==='wall')o.thickness=clamp104(fd.get('thickness'),.04,4);o.coverType=o.shape==='wall'?normalizeCoverType120(fd.get('coverType')):'none';const defaults=coverDefaults120(o.coverType);o.coverArmorBonus=Math.max(0,num(fd.get('coverArmorBonus'),defaults.armor));o.coverHardness=Math.max(0,num(fd.get('coverHardness'),0));o.coverPenetrable=fd.get('coverPenetrable')==='on';o.blockMovement=fd.get('blockMovement')==='on';o.blockSight=o.coverType==='concealment'?false:((o.coverType==='total'&&!o.coverPenetrable)||(fd.get('blockSight')==='on'&&o.coverType==='none'));o.visibleToPlayers=fd.get('visibleToPlayers')==='on';}
     if(sel.kind==='token'){await conditionEvents225(o,beforeConditions225,{reason204:'manual'});await checkpointCombat120('Изменение участника',true);}else queueStoreSave();Combat.render();broadcastScene104();
   }
@@ -3117,8 +3172,9 @@
 
       const context={...declaredContext,attackRoll:entered.attackRoll,defenseRoll:entered.defenseRoll},pre={damage:0,attackBonus:declared.attackBonus,defenseBonus:declared.defenseBonus,effects:declared.effects};
       await runAutomaticHooks119(attacker,'BeforeAttackStart',{...context,attackBonus:pre.attackBonus,defenseBonus:pre.defenseBonus},pre);await chooseReaction119('BeforeAttackStart',{...context,attackBonus:pre.attackBonus,defenseBonus:pre.defenseBonus},pre);
-      refs=combatTransactionRefs120(transaction);attacker=refs.attacker;victim=refs.target;validateShot197(attacker,victim,weapon,scene);if(!reactionAvailable195(attacker))throw Error('Реакция больше недоступна');spendReaction204(attacker);actualShot312(attacker,{target:victim});if(entered.attackRoll===1)await applyWeaponFumble196(attacker,weapon);
-      const result=rules.resolveManualAttack({attackRoll:entered.attackRoll,defenseRoll:entered.defenseRoll,attackBonus:pre.attackBonus+num(entered.attackBonusDelta204),defenseBonus:pre.defenseBonus+num(entered.defenseBonusDelta204),damageRoll:entered.damageRoll,damageBonus,damageReduction:0});
+      refs=combatTransactionRefs120(transaction);attacker=refs.attacker;victim=refs.target;validateShot197(attacker,victim,weapon,scene);if(!reactionAvailable195(attacker))throw Error('Реакция больше недоступна');await spendReaction204(attacker);actualShot312(attacker,{target:victim});if(entered.attackRoll===1)await applyWeaponFumble196(attacker,weapon);
+      const result=await resolveAttackWithReactions312({attackRoll:entered.attackRoll,defenseRoll:entered.defenseRoll,attackBonus:pre.attackBonus+num(entered.attackBonusDelta204),defenseBonus:pre.defenseBonus+num(entered.defenseBonusDelta204),damageRoll:entered.damageRoll,damageBonus,damageReduction:0}, {...context,attacker,target:victim,weapon}, pre.effects, entered);
+      context.defenseRoll=entered.defenseRoll;
       Object.assign(context,attackTotals119(result));
       const liveVictim=combatTransactionRefs120(transaction).target;
       if(!cancelImmuneAttack263(liveVictim,weapon,result)){
@@ -3203,7 +3259,7 @@
         effects.stopRoute312=false;await emitMovementEvent323('BeforeMoveStep',token,{...moveContext323,route312:{...route323,next,previous:before},oldPosition204:before,newPosition204:next},effects);if(effects.stopRoute312||!canMechanicalMove108(token))break;
         if(stepByStep&&inBattle191()&&!token.disengagedV122){const resolved=await resolveOpportunityAttacks122(token,[before,next]);opportunity.reactionUsed ||=resolved.reactionUsed;if(!resolved.alive)break;}
         if(!canMechanicalMove108(token)||dist(centerOf(token),before)>.001||movementSegmentBlocked(scene,before,next,token.id,hexMetrics107().tokenSize*.18,true))break;
-        const cost=terrainCostAt122(scene,next);if(inBattle191()&&cost>tokenMoveBudget198(token,scene)-num(token.movedThisTurn))break;
+        const cost=movementStepCost312(scene,next,token);if(inBattle191()&&cost>tokenMoveBudget198(token,scene)-num(token.movedThisTurn))break;
         const carried312=token.luaCombat312?.grapple?.role==='holder'?tokenById119(token.luaCombat312.grapple.otherId):null,carriedBefore312=carried312?centerOf(carried312):null;
         if(!jointStep312(token,next,scene))break;token.movedThisTurn=Math.max(0,num(token.movedThisTurn))+cost;
         moved=true;route323.steps++;route323.spent+=cost;
@@ -3214,7 +3270,7 @@
         }
         if(effects.stopRoute312||dist(centerOf(token),next)>.001)break;
       }
-      if(moved&&!stepByStep){for(const actor of list(runtime.tokens))expireAim229(actor);await sealOperation194('Подтверждено перемещение');}
+      if(moved&&!stepByStep){clearMovementStance312(token);for(const actor of list(runtime.tokens))expireAim229(actor);await sealOperation194('Подтверждено перемещение');}
       await emitMovementEvent323('OnMoveEnd',token,moveContext323,effects);flushLuaEffects119(effects);
       const returned=preview.returnOwnerId231&&!preview.limited&&returnDrone231(token,preview.returnOwnerId231,scene,runtime);
       local.preview=returned?null:{...preview,effect:'move',movedTokenId:token.id};
@@ -3369,6 +3425,10 @@
     flushLuaEffects119(state);return rolls;
   }
   async function combatModal119(options={}){
+    if(options.initiativeBatch312){
+      const initiativeBatch312=makeId('initiative');
+      for(const roll of options.rolls225)roll.context={...roll.context,initiativeBatch312};
+    }
     if(options.rolls225)await rollEvents225('BeforeRoll',options.rolls225);
     let value=await measureDiagnostic('combat.waitForInput',()=>combatModalBase225(options));
     if(value!==null&&options.rolls225){
@@ -3426,7 +3486,7 @@
       const values=[answer204.attackRoll,answer204.defenseRoll,answer204.damageRoll];
       rolls[0].bonus=rollState204.attackBonus;rolls[1].bonus=rollState204.defenseBonus;rolls[0].dc=values[1]+rolls[1].bonus;rolls[1].dc=values[0]+rolls[0].bonus;rolls[0].opposedId=rolls[1].id;rolls[1].opposedId=rolls[0].id;
       const finalized312=await rollEvents225('AfterRoll',rolls.map((roll,index)=>({...roll,value:values[index]})),rollState204);
-      answer204.attackRoll=finalized312[0].natural;answer204.defenseRoll=finalized312[1].natural;answer204.damageRoll=num(finalized312[2].natural)+num(finalized312[2].bonusDelta);
+      answer204.defenseRerolled312=finalized312[1].rerolled===true;answer204.attackRoll=finalized312[0].natural;answer204.defenseRoll=finalized312[1].natural;answer204.damageRoll=num(finalized312[2].natural)+num(finalized312[2].bonusDelta);
       rollState204.attackBonus+=num(finalized312[0].bonusDelta);rollState204.defenseBonus+=num(finalized312[1].bonusDelta);
       consumeHelp229(attacker,'attack',attackHelp);consumeHelp229(target,'defense',defenseHelp);await emit204('AfterAttackRoll',attacker,{...rollContext204,...answer204},rollState204);answer204.attackBonusDelta204=rollState204.attackBonus-arguments[0].attackBonus+answer204.aimApplied229;answer204.defenseBonusDelta204=rollState204.defenseBonus-arguments[0].defenseBonus;flushLuaEffects119(rollState204);}return answer204;
   }
@@ -3522,7 +3582,11 @@
   const Lua204=window.GRPGCombatLuaV204,policyCache204=new Map();
   function epochContext204(unit,runtime=Combat.getRuntime(),scene){const session=local.store?.session193||{};return{sceneId:session.narrativeId||(scene||Combat.getScene())?.id,battleId:session.battleId||'',round:runtime?.round||1,turn:unit?.ownTurnV199||0,unitId:unit?.id||''};}
   function resources204(unit,ctx=epochContext204(unit)){const rows=unit.luaResources204||={},out={};for(const id of Object.keys(rows))out[id]=Lua204.resource(rows,id,ctx);return out;}
-  function spendReaction204(unit){if(resources204(unit).reaction)Lua204.spend(unit.luaResources204,'reaction',1,epochContext204(unit));else unit.reactionUsedV119=true;}
+  async function spendReaction204(unit){
+    if(!resources204(unit).reaction){unit.reactionUsedV119=true;return;}
+    Lua204.spend(unit.luaResources204,'reaction',1,epochContext204(unit));
+    if(resources204(unit).reaction.value===0)await runAutomaticHooks119(unit,'OnReactionSpent',{unit,lifecycle204:true});
+  }
   function scripted204(source){return source?.costMode204==='scripted'||source?.raw?.luaCostMode==='scripted';}
   async function policy204(source){
     if(!source)return {};
@@ -3620,6 +3684,9 @@
   function routeAllowed312(unit,additional=false){
     const c=conditionStateV138(unit);return num(unit.hpCurrent)>0&&!unit.dead229&&!unit.locked&&!isTurretToken129(unit)&&!c.dying&&!c.unconscious&&!c.stunned&&!c.grappled&&!restriction312(unit,'no_movement')&&movementState198(unit,Combat.getScene()).factor>0&&(!isControlledDevice200(unit)||droneLinkState129(unit).ok)&&!(unit.aberrationControl287?.rootUntil>=num(unit.ownTurnV199))&&(additional||canMechanicalMove108(unit));
   }
+  function movementStepCost312(scene,point,unit){
+    return terrainCostAt122(scene,point)*(unit?.luaCombat312?.grapple?.role==='holder'?2:1);
+  }
   function jointStep312(unit,next,scene){
     const g=unit.luaCombat312?.grapple,other=g?.role==='holder'?tokenById119(g.otherId):null;
     if(other){
@@ -3646,7 +3713,7 @@
         const before=centerOf(unit),step={...route,next,previous:before};effects.stopRoute312=false;
         try{await emitMovementEvent323('BeforeMoveStep',unit,{...context,unit,attacker:unit,target:unit,route312:step,movementKind204:command.additional?'additional':'normal',newPosition204:next,oldPosition204:before},effects);}catch(error){if(effects.cancelled204)break;throw error;}
         unit=tokenById119(command.unitId);if(effects.stopRoute312||!unit||!routeAllowed312(unit,command.additional)||dist(before,centerOf(unit))>.001)break;
-        const cost=terrainCostAt122(scene,next);if(spent+cost>budget||!command.additional&&inBattle191()&&cost>tokenMoveBudget198(unit,scene)-num(unit.movedThisTurn))break;
+        const cost=movementStepCost312(scene,next,unit);if(spent+cost>budget||!command.additional&&inBattle191()&&cost>tokenMoveBudget198(unit,scene)-num(unit.movedThisTurn))break;
         if(inBattle191()&&!unit.disengagedV122){const result=await resolveOpportunityAttacks122(unit,[before,next]);if(!result.alive)break;}
         if(!routeAllowed312(unit,command.additional)||dist(before,centerOf(unit))>.001||movementSegmentBlocked(scene,before,next,unit.id,hexMetrics107().tokenSize*.18,true))break;
         const carried=unit.luaCombat312?.grapple?.role==='holder'?tokenById119(unit.luaCombat312.grapple.otherId):null,carriedBefore=carried?centerOf(carried):null;
@@ -3709,7 +3776,31 @@
     command.notified312=true;command.id312 ||=makeId('device-command');const operator=operatorForDrone129(device)||device;
     await emit204('OnDeviceCommandFinished',operator,{...context,caster:operator,attacker:device,deviceCommand312:{...deviceContext312(device),completed:command.completed===true,operationCompleted:command.moduleUsed===true}},state);
   }
+  function signalJammed312(point,scene,runtime){
+    return list(runtime?.thinkersV125).some(zone=>zone.data204?.jamRadio===true
+      &&hexDistancePoints109(scene,thinkerPoint125(zone,runtime),point)<=num(zone.radius));
+  }
+  function reportPicket312(thinker,scene,runtime){
+    const origin=thinkerPoint125(thinker,runtime);
+    const candidates=[...list(runtime.tokens).filter(token=>isControlledDevice200(token)&&num(token.hpCurrent)>0&&!withdrawn194(token)),
+      ...list(scene.assets).filter(asset=>asset.sensorSignal312==='active')];
+    for(const device of candidates){
+      const point=centerOf(device),tags=list(equipmentItem105(device.equipmentItemId)?.tags);
+      if(device.sensorShielded312===true||tags.some(tag=>/экранирован|shielded/i.test(tag)))continue;
+      if(hexDistancePoints109(scene,origin,point)>num(thinker.radius)||signalJammed312(point,scene,runtime))continue;
+      const hex=nearestHexNode108(scene,point);
+      appendCombatLog105(runtime,`Picket: ${device.name} · гекс ${hex.col+1}, ${hex.row+1}.`);
+    }
+  }
+  function deviceSuppressed312(token){
+    const item=equipmentItem105(token?.equipmentItemId);
+    if(list(item?.tags).some(tag=>/экранирован|shielded/i.test(tag)))return false;
+    const position=centerOf(token);
+    return list(Combat.getRuntime()?.thinkersV125).some(zone=>zone.data204?.deviceSuppression===true
+      &&hexDistancePoints109(Combat.getScene(),thinkerPoint125(zone),position)<=num(zone.radius));
+  }
   function sensorDefinitions312(drone){
+    if(deviceSuppressed312(drone))return [];
     const defs=[{id:'visual',range:tokenVisionCells(drone,Combat.getScene())},...list(equipmentItem105(drone.equipmentItemId)?.combatSensors),...Object.values(drone.luaCombat312?.sensors||{})];return [...new Map(defs.map(sensor=>[sensor.id,sensor])).values()];
   }
   // The target's geometry is independent of the sensor. Build it lazily:
@@ -3772,7 +3863,7 @@
       row.executed=true; // Reentrant events cannot fire this preparation a second time.
       const accepted=await combatModalBase225({title:'Подготовленное действие',subtitle:owner.name,body:`<p>${html(row.action)} · ${html(row.trigger)}</p>`,confirm:'ИСПОЛНИТЬ И ПОТРАТИТЬ РЕАКЦИЮ',decline:'ПРОПУСТИТЬ'});
       if(accepted!==true){row.executed=false;continue;}
-      spendReaction204(owner);Runtime312.state(owner).prepared=owner.luaCombat312.prepared.filter(other=>other!==row);
+      await spendReaction204(owner);Runtime312.state(owner).prepared=owner.luaCombat312.prepared.filter(other=>other!==row);
       await sealOperation194('Сработала заготовка');
       if(row.action==='attack')await performLuaStandardAttackV138({attackerId:owner.id,targetId:row.targetId||context.attacker?.id,slot:row.slot,mode312:row.mode,consumeAction:false,source312:'prepared:'+row.id},context,state);
       else if(row.action==='move')await routeMove312({unitId:owner.id,x:row.position?.x,y:row.position?.y,budget:row.budget,additional:true},context,state);
@@ -3790,7 +3881,58 @@
         const ignore=command.ignore===true||base.ignore===true,added=command.ignore?0:num(base.added)+num(command.amount),effectiveRawBonus=Math.max(0,(ignore?0:num(base.rawBonus))+added),next=Math.max(0,effectiveRawBonus-num(base.shieldBonus));
         state.defenseBonus=num(state.defenseBonus)+next-old;state.cover312={...base,bonus:next,originalBonus:original,ignore,added,effectiveRawBonus};return true;
       }
-      case 'shield_block312':shieldBlock312(unit,command.slot,command.amount,state);return true;
+      case 'add_primary_damage312': {
+        const parts=list(state.damagePartsV138);
+        if(!parts.length)parts.push({amount:Math.max(0,num(state.damage)),absorptionSource:'all'});
+        const before=num(parts[0].amount),after=Math.max(0,before+num(command.amount));
+        parts[0].amount=after;state.damage=Math.max(0,num(state.damage)+after-before);state.damagePartsV138=parts;
+        return true;
+      }
+      case 'prepare_weapon312': {
+        const entry=unit&&equippedEntryV138(unit,command.slot);
+        if(!entry||entry.item.type!=='weapon')throw Error('Подготовка требует экипированного оружия');
+        if(unit.weaponMalfunctionsV122?.[entry.item.id])delete unit.weaponMalfunctionsV122[entry.item.id];
+        else reloadUnitV138(unit,entry.slot);
+        return true;
+      }
+      case 'consume_inventory312':
+        if(!unit||!consumeInventoryItem129(unit,command.itemId,command.amount))throw Error('Предмет отсутствует в инвентаре');
+        return true;
+      case 'consume_loaded312': {
+        const entry=unit&&equippedEntryV138(unit,command.itemId);
+        if(!entry)throw Error('Оружие должно быть экипировано');
+        const magazine=magazineState118(unit,entry.item,entry.slot);
+        if(magazine.loaded<1||magazine.ammoTypeId!==command.ammoId)throw Error('Нет подходящего заряженного боеприпаса');
+        magazine.loaded--;writeMagazineState118(unit,entry.item,magazine,entry.slot);
+        return true;
+      }
+      case 'repair_item312': {
+        if(!unit)throw Error('Владелец предмета не найден');
+        const {state:copy}=mutateItemStateV138(unit,command.slot,'inspect');
+        if(copy.broken||copy.durability<=0||copy.durability>=copy.durabilityMax)throw Error('Нужен повреждённый предмет с ненулевой Прочностью');
+        copy.durability++;updatePlayerHp105(unit);
+        return true;
+      }
+      case 'lose_health312': {
+        if(!unit||unit.dead229)return true;
+        const amount=Math.min(Math.max(0,num(unit.hpCurrent)),Math.max(0,num(command.amount)));
+        if(!amount)return true;
+        const before=clone(conditionStateV138(unit));
+        const result=applyDamage195(unit,amount,context.sourceName||'Потеря HP');
+        if(command.lockHealing){
+          const id='grpg_locked_health',rows=unit.timedModifiersV122||=[];
+          const row=rows.find(value=>value.id===id);
+          if(row)row.data204.amount+=result.applied;
+          else rows.push({id,name:'HP нельзя восстановить до конца боя',data204:{amount:result.applied},duration204:Lua204.duration({scope:'battle'},epochContext204(unit)),remainingTurns:1});
+        }
+        updatePlayerHp105(unit);
+        await conditionEvents225(unit,before,{reason204:'Потеря HP'},state);
+        return true;
+      }
+      case 'replace_defense_roll312':
+        if(context.event!=='BeforeDefenseReroll')throw Error('ReplaceDefenseRoll разрешён только при перебросе Активной брони');
+        state.defenseRoll312=clamp104(Math.trunc(num(command.natural)),1,20);return true;
+      case 'shield_block312':shieldBlock312(unit,command.slot,command.amount,state,command.damageType);return true;
       case 'route312':await routeMove312(command,context,state);return true;
       case 'displace323':await displaceUnit323(command,context,state);return true;
       case 'stop_route312':state.stopRoute312=true;return true;
@@ -3806,14 +3948,18 @@
       }
       case 'device312':{
         const device=tokenById119(command.deviceId);if(!unit||!device||operatorForDrone129(device)?.id!==unit.id||!droneLinkState129(device,unit).ok||!canCombatAct129(unit))throw Error('CommandDevice: нет действующего оператора или связи');
+        if(deviceSuppressed312(device))throw Error('Активные операции устройства подавлены');
         if(!['attack','reload','none'].includes(command.operation))throw Error('Неизвестная операция устройства');
-        droneActions225(unit);const reason=window.GRPGCombatDevicesV200.reason(unit,device,'complex',deviceEpoch200(unit));if(reason)throw Error(reason);
+        droneActions225(unit);const reason=window.GRPGCombatDevicesV200.reason(unit,device,'complex',deviceEpoch200(unit),deviceCommandPolicy312(unit,device));if(reason)throw Error(reason);
         if(context.caster&&command.receipt312)Runtime312.remember(context.caster,command.receipt312,'device-issued');
-        window.GRPGCombatDevicesV200.issue(unit,device,'complex',deviceEpoch200(unit),Combat.getRuntime().round);device.droneCommandV129.id312=makeId('device-command');
+        await issueDeviceCommand312(unit,device,'complex');device.droneCommandV129.id312=makeId('device-command');
         if(command.position)await routeMove312({unitId:device.id,x:command.position.x,y:command.position.y,additional:false},context,state);
-        if(command.operation==='attack')await performLuaStandardAttackV138({attackerId:device.id,targetId:command.targetId,slot:command.slot,mode312:command.mode312,consumeAction:false,source312:'device:'+device.droneCommandV129.id312},context,state);
+        const emp=list(device.timedModifiersV122).find(row=>row.id==='grpg_emp_skip_operation');
+        if(emp&&command.operation!=='none'){
+          device.timedModifiersV122=device.timedModifiersV122.filter(row=>row!==emp);
+        }else if(command.operation==='attack')await performLuaStandardAttackV138({attackerId:device.id,targetId:command.targetId,slot:command.slot,mode312:command.mode312,consumeAction:false,source312:'device:'+device.droneCommandV129.id312},context,state);
         else if(command.operation==='reload')reloadUnitV138(device,command.slot);
-        window.GRPGCombatDevicesV200.finishOperation(device);device.droneCommandV129.completed=true;
+        completeDroneModule129(device,command.operation==='reload');if(command.operation!=='reload')device.droneCommandV129.completed=true;
         await notifyDevice312(device,context,state);return true;
       }
       case 'disarm312':if(!unit)throw Error('Участник не найден');await disarm312(unit,command.slot);return true;
@@ -3851,7 +3997,7 @@
     const ctx=epochContext204(actor);for(const unit of list(Combat.getRuntime()?.tokens)){
       Runtime312.expire(unit,hook,actor,ctx);
       const g=unit.luaCombat312?.grapple;
-      if(g){const other=tokenById119(g.otherId),holder=g.role==='holder'?unit:other;if(!other||unit.dead229||other.dead229||!holder||num(holder.hpCurrent)<=0||conditionStateV138(holder).unconscious||conditionStateV138(holder).dying||window.GRPGUnitSizeV184.distance(unit,other)>1)releaseGrapple312(unit);}
+      if(g){const other=tokenById119(g.otherId),holder=g.role==='holder'?unit:other;if(!other||unit.dead229||other.dead229||!holder||num(holder.hpCurrent)<=0||conditionStateV138(holder).unconscious||conditionStateV138(holder).dying||conditionStateV138(holder).prone||window.GRPGUnitSizeV184.distance(unit,other)>1)releaseGrapple312(unit);}
     }
   }
   function releaseGrapple312(unit){const s=Runtime312.state(unit),other=tokenById119(s.grapple?.otherId);const previous=s.grapple;if(previous?.role==='holder')setConditionV138(unit,'handsBusy',previous.previousHandsBusy===true);delete s.grapple;setConditionV138(unit,'grappled',false);if(other){const prior=Runtime312.state(other).grapple;if(prior?.role==='holder')setConditionV138(other,'handsBusy',prior.previousHandsBusy===true);delete Runtime312.state(other).grapple;setConditionV138(other,'grappled',false);}}
@@ -3859,14 +4005,15 @@
     if(!holder||!target||holder.id===target.id||num(holder.hpCurrent)<=0||conditionStateV138(holder).unconscious||holder.dead229||target.dead229||window.GRPGUnitSizeV184.distance(holder,target)>1)throw Error('Захват: участники должны быть живы и рядом');
     releaseGrapple312(holder);releaseGrapple312(target);
     Runtime312.state(holder).grapple={otherId:target.id,role:'holder',previousHandsBusy:conditionStateV138(holder).handsBusy};Runtime312.state(target).grapple={otherId:holder.id,role:'target'};
-    setConditionV138(target,'grappled',true);conditionStateV138(holder).handsBusy=true;
+    setConditionV138(target,'grappled',true);
+    if(window.GRPGUnitSizeV184.normalize(holder.unitSize)===window.GRPGUnitSizeV184.normalize(target.unitSize))conditionStateV138(holder).handsBusy=true;
   }
   function actionContext312(context={}){
     const actor=context.attacker||context.caster,action=context.action312||(!actor?.weaponAction312?.finished?actor?.weaponAction312:null);
     return {action312:action?{id:action.id,ownerId:action.ownerId,mode:action.mode,source:action.source,plannedShots:action.plannedShots,actualShots:action.shots.length,finished:action.finished,shots:action.shots}:null,shot312:context.shot312||(action?actor?.currentShot312:null)||null,activeUnitId312:String(currentTurnToken129()?.id||''),ownTurn312:num(actor?.ownTurnV199)};
   }
   function startWeaponAction312(actor,weapon,spec={}){
-    const action=Runtime312.action(makeId('weapon-action'),actor,{...spec,plannedShots:spec.mode==='weapon'?rapidFireShots122(weapon):1});actor.weaponAction312=action;return action;
+    const action=Runtime312.action(makeId('weapon-action'),actor,{...spec,plannedShots:spec.mode==='weapon'?rapidFireShots122(weapon,actor):1});actor.weaponAction312=action;return action;
   }
   function beginShot312(actor,weapon,action,index=1,context={}){
     actor.currentShot312={id:makeId('shot'),attackId:makeId('attack'),actionId:action.id,index,mode:action.mode,plannedShots:action.plannedShots,source:action.source,weaponId:weapon.id,instanceId:itemRuntimeStateV138(actor,weapon,context.weaponSlot||equippedEntriesV138(actor).find(r=>r.item.id===weapon.id)?.slot||'').id,seriesPenalty:window.GRPGCombatRulesV119.burstPenalty(index,0,actor.brace229?.weaponId===weapon.id),targetSwitchPenalty:-Math.max(0,num(context.targetSwitches)),injuryPenalty:-checkPenalty199(actor)};
@@ -3894,21 +4041,23 @@
     return roll;
   }
   async function damageStages312(target,state,reduction,context={}){
-    const pending={damage:reduction.applied,effects:state.effects||[],damagePartsV138:[{amount:reduction.applied,absorptionSource:'none'}],damageStage312:'after_armor',shieldBlocked312:0};
+    const pending={damage:reduction.applied,effects:state.effects||[],damagePartsV138:[{amount:reduction.applied,absorptionSource:'none'}],damageStage312:'after_armor',shieldBlocked312:0,shieldRemainingByType312:{...reduction.byType}};
     const explosion312=context.explosion312?{...context.explosion312,packages:list(state.damagePartsV138).map((part,index)=>({id:context.explosion312.packetId+':'+index,damageType:part.damageType258||context.damageType,amount:part.amount}))}:null;
-    const data={stage:'after_armor',raw:reduction.raw,afterArmor:reduction.applied,absorbed:reduction.absorbed,sources:reduction.sources312||{},armorDurabilityBlocked:reduction.explosiveArmorBlocked};
+    const data={stage:'after_armor',byType:pending.shieldRemainingByType312,raw:reduction.raw,afterArmor:reduction.applied,absorbed:reduction.absorbed,sources:reduction.sources312||{},armorDurabilityBlocked:reduction.explosiveArmorBlocked};
     await emit204('AfterArmor',target,{...context,target,targets:[target],damage:pending.damage,explosion312,damageStage312:data},pending);
     pending.damageStage312='after_shield';data.stage='after_shield';data.shieldBlocked=pending.shieldBlocked312;data.shieldBlocks=pending.shieldBlocks312||[];data.remaining=pending.damage;
     await emit204('AfterShieldBlock',target,{...context,target,targets:[target],damage:pending.damage,explosion312,damageStage312:data},pending);
     state.effects=pending.effects;reduction.afterShield=pending.damage;return pending.damage;
   }
-  function shieldBlock312(unit,slot,amount,state){
+  function shieldBlock312(unit,slot,amount,state,damageType){
     if(state.damageStage312!=='after_armor')throw Error('Блок щита разрешён только в AfterArmor');
     const entry=equippedEntryV138(unit,slot),item=entry?.item;
     if(!itemIsPhysicalShield122(item||{}))throw Error('Для Блока нужен физический щит');
     const copy=itemRuntimeStateV138(unit,item,entry.slot);if(copy.broken||copy.durabilityMax<=0||copy.durability<1)throw Error('Для Блока нужен щит с положительной Прочностью');
     const blockValue=window.GRPGEquipmentStatsV311.get(unit,entry.slot)?.effectiveStats?.shieldBlock??num(item.shieldBlock);
-    const block=Math.min(Math.max(0,blockValue),Math.max(0,num(amount,blockValue)),Math.max(0,num(state.damage)));
+    const typed=damageType?num(state.shieldRemainingByType312?.[damageType]):Infinity;
+    const block=Math.min(Math.max(0,blockValue),Math.max(0,num(amount,blockValue)),Math.max(0,num(state.damage)),typed);
+    if(block>0&&damageType)state.shieldRemainingByType312[damageType]-=block;
     if(block>0){if(copy.durabilityMax>0){copy.durability--;copy.broken=copy.durability===0;}state.damage-=block;state.shieldBlocked312+=block;(state.shieldBlocks312||=[]).push({unitId:unit.id,instanceId:copy.id,itemId:item.id,amount:block});}
   }
 
@@ -4064,7 +4213,7 @@
       const calculated=(!equipmentBaseline311&&window.GRPGEquipmentStatsV311.get(token,slot))
         ||luaNativeEquipment(token,slot,item,entity);
       return {
-        shieldBlock:Math.max(0,num(item.shieldBlock)),baseStats:calculated.baseStats,
+        needsPreparation:item.type==='weapon'&&weaponMalfunction122(token,item,slot),shieldBlock:Math.max(0,num(item.shieldBlock)),baseStats:calculated.baseStats,
         effectiveStats:calculated.effectiveStats,aberrations:calculated.aberrations,
         appliedAberrations:calculated.appliedAberrations,attachments:calculated.attachments,
         modifiers:clone(list(item.modifiers)),id:String(item.id),instanceId:String(state.id||''),
@@ -4140,7 +4289,7 @@
       }
       return timedSync331('luaLiveUnitFieldsMs',()=>{
         const conditions=conditionStateV138(token),epoch=epochContext204(token,runtime,scene),resources=resources204(token,epoch);
-        const trauma=Trauma195.ensure(token),injury=Trauma195.effects(trauma.degree);
+        const trauma=Trauma195.ensure(token),injury=injuryEffects129(token);
         const withdrawn=combat&&memberOut194(token),position=centerOf(token);
         const reactionEligible=!isControlledDevice200(token)
           &&reactionEligible195(token,conditions,injury.noReaction||restriction312(token,'no_reactions'),withdrawn);
@@ -4153,9 +4302,9 @@
           withdrawn204:withdrawn,injuryPoints:trauma.injuryPoints,
           injuryDegree:trauma.degree,checkPenalty:injury.checkPenalty,
           checkDisadvantage:injury.disadvantage,heavyWeaponRestricted:injury.noHeavyWeapon,
-          id:String(token.id),name:String(token.name||token.id),kind:token.playerId?'player':token.npcId?'npc':'unit',
+          id:String(token.id),name:String(token.name||token.id),kind:isDroneToken129(token)?'drone':isTurretToken129(token)?'turret':token.playerId?'player':token.npcId?'npc':'unit',
           teamId:String(token.teamId||token.factionId||(token.playerId?'players':token.npcId?'npcs':token.type||'units')),
-          hpCurrent:num(token.hpCurrent),hpMax:num(token.hpMax),x:position.x,y:position.y,
+          hpCurrent:num(token.hpCurrent),hpMax:num(token.hpMax),dead:token.dead229===true||token.destroyedV200===true,healthRecoveryBlocked:window.GRPGCombatStateV291.cannotHeal(token)||list(token.timedModifiersV122).some(row=>row.states322?.blockHealthRecovery===true),linkedDevice:isControlledDevice200(token)&&droneLinkState129(token).ok,x:position.x,y:position.y,
           stats,abilities,trained,items:itemIds,inventory,equipped,
           modifiers:list(token.timedModifiersV122).map(row=>String(row.id)),
           reactionEligible204:reactionEligible,actionAvailable:!(combat&&token.actionUsed)&&canCombatAct129(token),
@@ -4173,7 +4322,7 @@
     const runtime=Combat.getRuntime(),scene=Combat.getScene(),targets=list(context.targets).filter(Boolean);
     const compactEntity=value=>value?{id:String(value.id||''),name:String(value.name||''),type:String(value.type||''),weaponCategory:String(value.weaponCategory||''),damageType:damageType202(value),damage:String(value.damage||''),damageBonus:num(value.damageBonus),hitBonus:num(value.hitBonus),range:num(value.range),behavior:normalizeAbilityBehavior125(value.abilityBehavior||value.behavior),castRange:num(value.castRange),areaRadius:num(value.areaRadius??value.aoeRadius),thinkerDuration:num(value.thinkerDuration??value.durationRounds),thinkerInterval:num(value.thinkerInterval??value.intervalRounds,1),tags:list(value.tags).map(String)}:{};
     const raw=source.raw||{},position=context.position&&typeof context.position==='object'?{x:num(context.position.x),y:num(context.position.y)}:null,thinker=context.thinker&&typeof context.thinker==='object'?clone(context.thinker):null;
-    return {session204:{...epochContext204(source.ownerToken),mode:inBattle191()?'combat':'normal'},objects204:list(scene?.assets).map(row=>({id:row.id,name:row.name,...centerOf(row)})),source:{costMode204:source.costMode204||'legacy',state204:clone(source.ownerToken?.luaState204?.[source.kind+':'+source.id]||{}),id:source.id,name:source.name,kind:source.kind,ownerId:String(source.ownerToken?.id||source.ownerId||''),behavior:normalizeAbilityBehavior125(raw.abilityBehavior||raw.behavior),castRange:num(raw.castRange),areaRadius:num(raw.areaRadius??raw.aoeRadius),thinkerDuration:num(raw.thinkerDuration??raw.durationRounds),thinkerInterval:num(raw.thinkerInterval??raw.intervalRounds,1),tags:list(raw.tags).map(String)},units:readUnits?readUnits():luaUnitRows119(runtime,scene),params:{...actionContext312(context),rollContext312:context.rollContext312,cover312:context.cover312||coverContext312(context.attacker,context.target,context.weapon),damageStage312:context.damageStage312,explosion312:context.explosion312,deviceCommand312:context.deviceCommand312||deviceContext312(context.caster||source.ownerToken),prepared312:context.prepared312,route312:context.route312,rollType225:context.rollType225,roll225:context.roll225,rollingUnitId225:String(context.rollingUnit225?.id||''),condition225:context.condition225,enabled225:context.enabled225,answers204:context.answers204||{},geometry204:context.geometry204||{},eventId204:context.eventId204||'',parentEventId204:context.parentEventId204||'',unitId204:String(context.unit?.id||context.attacker?.id||''),action204:context.action204||'',movementKind204:context.movementKind204||'',movementSourceId323:context.movementSourceId323||'',oldPosition204:context.oldPosition204,newPosition204:context.newPosition204,hpLost204:context.hpLost204,rawDamage204:context.rawDamage204,absorbed204:context.absorbed204,reason204:context.reason204,event:String(context.event||''),attackerId:String(context.attacker?.id||''),targetId:String(context.target?.id||targets[0]?.id||''),targetIds:targets.map(row=>String(row.id)),casterId:String(context.caster?.id||source.ownerToken?.id||source.ownerId||''),damage:num(context.damage),damageType:window.GRPGDamageTypesV202.normalize(context.damageType)||damageType202(context.weapon||context.ability||raw),attackBonus:num(context.attackBonus),defenseBonus:num(context.defenseBonus),attackRoll:context.attackRoll,defenseRoll:context.defenseRoll,attackTotal:context.attackTotal,defenseTotal:context.defenseTotal,attackMargin:context.attackMargin,hit:context.hit===true,critical:context.critical===true,toggled:context.toggled===true,position,thinker,inputs:context.inputs&&typeof context.inputs==='object'?context.inputs:{},targetRequests:context.targetRequests&&typeof context.targetRequests==='object'?context.targetRequests:{},weapon:{...compactEntity(context.weapon),instanceId:context.attacker&&context.weapon?equippedEntryV138(context.attacker,context.weaponSlot||context.weapon.id)?itemRuntimeStateV138(context.attacker,context.weapon,context.weaponSlot||equippedEntryV138(context.attacker,context.weapon.id).slot).id:'':''},ammo:compactEntity(context.ammo),ammoSpent:context.ammoSpent,weaponSlot:context.weaponSlot,ability:compactEntity(context.ability)}};
+    return {session204:{...epochContext204(source.ownerToken),mode:inBattle191()?'combat':'normal'},objects204:list(scene?.assets).map(row=>({id:row.id,name:row.name,...centerOf(row)})),source:{costMode204:source.costMode204||'legacy',state204:clone(source.ownerToken?.luaState204?.[source.kind+':'+source.id]||{}),id:source.id,name:source.name,kind:source.kind,ownerId:String(source.ownerToken?.id||source.ownerId||''),behavior:normalizeAbilityBehavior125(raw.abilityBehavior||raw.behavior),castRange:num(raw.castRange),areaRadius:num(raw.areaRadius??raw.aoeRadius),thinkerDuration:num(raw.thinkerDuration??raw.durationRounds),thinkerInterval:num(raw.thinkerInterval??raw.intervalRounds,1),tags:list(raw.tags).map(String)},units:readUnits?readUnits():luaUnitRows119(runtime,scene),params:{...actionContext312(context),initiativeBatch312:context.initiativeBatch312,rollContext312:context.rollContext312,cover312:context.cover312||coverContext312(context.attacker,context.target,context.weapon),damageStage312:context.damageStage312,explosion312:context.explosion312,deviceCommand312:context.deviceCommand312||deviceContext312(context.caster||source.ownerToken),prepared312:context.prepared312,route312:context.route312,rollType225:context.rollType225,roll225:context.roll225,rollingUnitId225:String(context.rollingUnit225?.id||''),condition225:context.condition225,enabled225:context.enabled225,answers204:context.answers204||{},geometry204:context.geometry204||{},eventId204:context.eventId204||'',parentEventId204:context.parentEventId204||'',unitId204:String(context.unit?.id||context.attacker?.id||''),action204:context.action204||'',movementKind204:context.movementKind204||'',movementSourceId323:context.movementSourceId323||'',oldPosition204:context.oldPosition204,newPosition204:context.newPosition204,hpLost204:context.hpLost204,rawDamage204:context.rawDamage204,absorbed204:context.absorbed204,reason204:context.reason204,event:String(context.event||''),attackerId:String(context.attacker?.id||''),targetId:String(context.target?.id||targets[0]?.id||''),targetIds:targets.map(row=>String(row.id)),casterId:String(context.caster?.id||source.ownerToken?.id||source.ownerId||''),damage:num(context.damage),damageType:window.GRPGDamageTypesV202.normalize(context.damageType)||damageType202(context.weapon||context.ability||raw),attackBonus:num(context.attackBonus),defenseBonus:num(context.defenseBonus),attackRoll:context.attackRoll,defenseRoll:context.defenseRoll,attackTotal:context.attackTotal,defenseTotal:context.defenseTotal,attackMargin:context.attackMargin,hit:context.hit===true,critical:context.critical===true,toggled:context.toggled===true,position,thinker,inputs:context.inputs&&typeof context.inputs==='object'?context.inputs:{},targetRequests:context.targetRequests&&typeof context.targetRequests==='object'?context.targetRequests:{},weapon:{...compactEntity(context.weapon),instanceId:context.attacker&&context.weapon?equippedEntryV138(context.attacker,context.weaponSlot||context.weapon.id)?itemRuntimeStateV138(context.attacker,context.weapon,context.weaponSlot||equippedEntryV138(context.attacker,context.weapon.id).slot).id:'':''},ammo:compactEntity(context.ammo),ammoSpent:context.ammoSpent,weaponSlot:context.weaponSlot,ability:compactEntity(context.ability)}};
   }
   async function runLuaSource119(source,hook,context={},mode='execute'){
     await policy204(source);
@@ -4261,6 +4410,11 @@
         currentDefense={...currentDefense,damageReduction:Math.max(0,currentDefense.damageReduction-ignored),armorAbsorption:Math.max(0,currentDefense.armorAbsorption-ignored),wornArmorAbsorption:Math.max(0,currentDefense.wornArmorAbsorption-ignored)};
       }
       const type=currentDefense.damageType||part.damageType258||'kinetic';
+      if(!part.damageType258&&type!=='gas'&&absorptionSourceV138(part.absorptionSource)==='all'){
+        const ignored=Math.min(Math.max(0,num(currentDefense.armorAbsorption)),Math.max(0,num(state.absorptionRulesV138?.armor?.penetration)));
+        if(ignored)currentDefense={...currentDefense,damageReduction:Math.max(0,num(currentDefense.damageReduction)-ignored),
+          armorAbsorption:Math.max(0,num(currentDefense.armorAbsorption)-ignored),wornArmorAbsorption:Math.max(0,num(currentDefense.wornArmorAbsorption)-ignored)};
+      }
       if(type==='explosive')explosiveHit=true;
       const portion=portions.get(type)||{damage:0,delta:num(currentDefense.typedArmorDelta),immune:currentDefense.typedArmorImmune};
       portions.set(type,portion);
@@ -4297,14 +4451,14 @@
       }
       portion.damage+=raw-taken;
     }
-    let applied=0;
-    for(const portion of portions.values()){
+    let applied=0;const byType={};
+    for(const [type,portion] of portions){
       if(portion.immune)continue;
       const remaining=Math.max(0,portion.damage+portion.delta);
       if(portion.delta<0)absorbed+=portion.damage-remaining;
-      applied+=remaining;
+      byType[type]=remaining;applied+=remaining;
     }
-    return{sources312,raw:total,absorbed:Math.min(total,absorbed),applied:Math.max(0,Math.round(applied)),explosiveArmorBlocked,explosiveHit};
+    return{sources312,byType,raw:total,absorbed:Math.min(total,absorbed),applied:Math.max(0,Math.round(applied)),explosiveArmorBlocked,explosiveHit};
   }
   function wearArmorFromBlast093(target,reduction){
     const blocked=Math.floor(num(reduction.explosiveArmorBlocked));
@@ -4334,7 +4488,7 @@
     const live=tokenById119(target.id)||target;
     consumeHelp229(live,'check',help);
     const total=roll+will-penalty+num(help?.bonus),outcome=blastShockResult093(total,damage);
-    if(outcome.reaction&&reactionAvailable195(live))spendReaction204(live);
+    if(outcome.reaction&&reactionAvailable195(live))await spendReaction204(live);
     if(outcome.action)live.loseNextAction093=true;
     appendCombatLog105(Combat.getRuntime(),`${live.name}: Воля ${total} / СЛ ${dc} · ${outcome.action?'потеря Реакции и следующего Действия':outcome.reaction?'потеря Реакции':'успех'}.`);
   }
@@ -4387,14 +4541,19 @@
       else if(kind==='thinker_data204'){const thinker=list(runtime.thinkersV125).find(row=>String(row.id)===String(command.thinkerId));if(thinker){const values=thinker.data204||={};if(command.value==null)delete values[Lua204.key(command.key)];else values[Lua204.key(command.key)]=Lua204.data(command.value);}}
       else if(kind==='reaction_debt204'){const unit=tokenById119(command.unitId);if(!unit)throw Error('Реакция: юнит не найден');unit.reactionDebt204=num(unit.reactionDebt204)+Math.max(1,num(command.amount));}
       else if(kind==='cancel_event204'){state.cancelled204=true;throw Error(command.reason||'Событие отменено Lua');}
-      else if(kind==='reduce_damage'){state.damage=Math.max(0,num(state.damage)-Math.max(0,num(command.amount)));state.damagePartsV138=[{amount:state.damage,absorptionSource:'all'}];}
+      else if(kind==='reduce_damage'){
+        const before=num(state.damage);let remaining=Math.max(0,num(command.amount));
+        state.damagePartsV138=list(state.damagePartsV138).length?state.damagePartsV138:[{amount:before,absorptionSource:'all'}];
+        for(const part of state.damagePartsV138){const removed=Math.min(remaining,num(part.amount));part.amount-=removed;remaining-=removed;if(!remaining)break;}
+        state.damage=Math.max(0,before-Math.max(0,num(command.amount)));
+      }
       else if(kind==='add_damage'){const amount=Math.max(0,num(command.amount));state.damage=Math.max(0,num(state.damage)+amount);(state.damagePartsV138||=[]).push({amount,absorptionSource:absorptionSourceV138(command.absorptionSource),penetration:Math.max(0,num(command.penetration)),ignoreAbsorption:Math.max(0,num(command.ignoreAbsorption)),ignorePercent:clamp104(command.ignorePercent,0,100)});}
       else if(kind==='set_damage'){state.damage=Math.max(0,num(command.amount));state.damagePartsV138=[{amount:state.damage,absorptionSource:'all'}];}
       else if(kind==='add_attack_bonus')state.attackBonus=num(state.attackBonus)+num(command.amount);
       else if(kind==='add_defense_bonus')state.defenseBonus=num(state.defenseBonus)+num(command.amount);
       else if(kind==='set_armor_penetration'||kind==='ignore_absorption'){const source=absorptionSourceV138(command.absorptionSource),rules=state.absorptionRulesV138||={},prior=rules[source]||{};rules[source]={...prior,penetration:kind==='set_armor_penetration'?Math.max(0,num(command.amount)):Math.max(0,num(prior.penetration)),flat:kind==='ignore_absorption'?Math.max(0,num(command.amount)):Math.max(0,num(prior.flat)),percent:kind==='ignore_absorption'?clamp104(command.percent,0,100):clamp104(prior.percent,0,100)};state.absorptionRulesV138=rules;}
       else if(kind==='apply_modifier'){
-        const target=tokenById119(command.targetId);if(!target)continue;const id=String(command.modifierId||makeId('lua_modifier')),row={id,name:String(command.name||id),sourceId:String(command.sourceId||context.caster?.id||''),stacks204:Math.max(1,num(command.stacks204,1)),data204:Lua204.data(command.data204||{}),duration204:command.duration204?Lua204.duration(command.duration204,epochContext204(target)):null,remainingTurns:Math.max(1,Math.min(100,Math.trunc(num(command.duration,1)))),states322:{cannotHeal:command.states322?.cannotHeal===true},effects:list(command.effects).map(effect=>({property:String(effect?.property||effect?.target||''),operation:String(effect?.operation||effect?.op||'add'),value:num(effect?.value),statRef:String(effect?.statRef||'')})).filter(effect=>effect.property),onTurnStartDamage:Math.max(0,num(command.onTurnStartDamage)),onTurnStartHeal:Math.max(0,num(command.onTurnStartHeal))};target.timedModifiersV122=list(target.timedModifiersV122).filter(existing=>String(existing.id)!==id);target.timedModifiersV122.push(row);statsChanged=true;refreshRuntimeSources122(scene?.id);await emit204('OnModifierChanged',target,{...context,target,unit:target,reason204:'applied:'+id});appendCombatLog105(runtime,`${context.sourceName||'Lua'}: на ${target.name} наложен эффект «${row.name}» на ${row.remainingTurns} ход.`);
+        const target=tokenById119(command.targetId);if(!target)continue;const id=String(command.modifierId||makeId('lua_modifier')),row={id,name:String(command.name||id),sourceId:String(command.sourceId||context.caster?.id||''),stacks204:Math.max(1,num(command.stacks204,1)),data204:Lua204.data(command.data204||{}),duration204:command.duration204?Lua204.duration(command.duration204,epochContext204(target)):null,remainingTurns:Math.max(1,Math.min(100,Math.trunc(num(command.duration,1)))),states322:{cannotHeal:command.states322?.cannotHeal===true,ignoreInjury:command.states322?.ignoreInjury===true,blockHealthRecovery:command.states322?.blockHealthRecovery===true},effects:list(command.effects).map(effect=>({property:String(effect?.property||effect?.target||''),operation:String(effect?.operation||effect?.op||'add'),value:num(effect?.value),statRef:String(effect?.statRef||'')})).filter(effect=>effect.property),onTurnStartDamage:Math.max(0,num(command.onTurnStartDamage)),onTurnStartHeal:Math.max(0,num(command.onTurnStartHeal))};target.timedModifiersV122=list(target.timedModifiersV122).filter(existing=>String(existing.id)!==id);target.timedModifiersV122.push(row);statsChanged=true;refreshRuntimeSources122(scene?.id);await emit204('OnModifierChanged',target,{...context,target,unit:target,reason204:'applied:'+id});appendCombatLog105(runtime,`${context.sourceName||'Lua'}: на ${target.name} наложен эффект «${row.name}» на ${row.remainingTurns} ход.`);
       }else if(kind==='remove_modifier'){
         const target=tokenById119(command.targetId);if(target){target.timedModifiersV122=list(target.timedModifiersV122).filter(row=>String(row.id)!==String(command.modifierId||''));statsChanged=true;refreshRuntimeSources122(scene?.id);await emit204('OnModifierChanged',target,{...context,target,unit:target,reason204:'removed:'+String(command.modifierId)});}
       }else if(kind==='damage'||kind==='heal'){
@@ -4426,13 +4585,23 @@
         const caster=tokenById119(command.casterId),attacker=tokenById119(command.attackerId),target=tokenById119(command.targetId);if(caster&&attacker&&target){const before204=centerOf(caster),point=hexEndpointAtRange109(scene,centerOf(target),centerOf(attacker),Math.max(0,num(command.distance,1)));await routeMove312({unitId:caster.id,x:point.x,y:point.y,additional:true,budget:hexDistancePoints109(scene,before204,point),receipt312:command.receipt312},context,state);}
       }else if(kind==='create_cover321'){createCover321(command,context);
       }else if(kind==='create_thinker'){
-        createThinker125(command,context);
+        const thinker=createThinker125(command,context);
+        if(thinker?.data204?.picketScan===true)reportPicket312(thinker,scene,runtime);
+        if(thinker?.data204?.clearsOpticalLocks===true){
+          const blockers=sightBlockers105(scene,runtime);
+          for(const observer of list(runtime?.tokens)){
+            const lock=observer.luaState204?.['implant:implant_deadeye_neurooptic'];
+            if(!lock?.deadeye_target)continue;
+            const target=tokenById119(lock.deadeye_target);
+            if(!target||sightSegmentBlocked105(scene,centerOf(observer),centerOf(target),[observer.id,target.id],blockers))delete lock.deadeye_target;
+          }
+        }
       }else if(kind==='destroy_thinker'){
         await destroyThinkers125(command,context);
       }else if(kind==='set_thinker_vision'){
         const wanted=String(command.thinkerId||'');for(const thinker of list(runtime?.thinkersV125))if(String(thinker.id)===wanted||String(thinker.thinkerId)===wanted)thinker.allowVision=command.allowVision!==false;
       }else if(kind==='spend_reaction'){
-        const unit=tokenById119(command.unitId);if(!unit)throw new Error('SpendReaction: юнит не найден');if(scripted204(context.scriptSource)&&!reactionAvailable195(unit))throw Error('Реакция недоступна');spendReaction204(unit);
+        const unit=tokenById119(command.unitId);if(!unit)throw new Error('SpendReaction: юнит не найден');if(scripted204(context.scriptSource)&&!reactionAvailable195(unit))throw Error('Реакция недоступна');await spendReaction204(unit);
       }else if(kind==='restore_reaction'){
         const unit=tokenById119(command.unitId);if(!unit)throw new Error('RestoreReaction: юнит не найден');unit.reactionUsedV119=false;unit.reactionWithheld204='';if(resources204(unit).reaction)Lua204.restore(unit.luaResources204,'reaction',null,epochContext204(unit));
       }else if(kind==='spend_action'||kind==='restore_action'){
@@ -4440,7 +4609,9 @@
       }else if(kind==='spend_movement'||kind==='restore_movement'){
         const unit=tokenById119(command.unitId);if(!unit)throw new Error(`${kind==='spend_movement'?'SpendMovement':'RestoreMovement'}: юнит не найден`);const current=Math.max(0,num(unit.movedThisTurn));if(kind==='spend_movement'&&scripted204(context.scriptSource)&&num(command.amount)>Math.max(0,tokenMoveBudget198(unit,scene)-current))throw Error('Недостаточно движения');unit.movedThisTurn=kind==='spend_movement'?current+Math.max(0,num(command.amount)):command.all===true?0:Math.max(0,current-Math.max(0,num(command.amount)));
       }else if(kind==='set_condition'){
-        const unit=tokenById119(command.unitId),before=unit&&clone(conditionStateV138(unit));if(!unit||!setConditionV138(unit,String(command.name||''),command.enabled!==false))throw new Error(`SetCondition: неизвестное состояние «${command.name||''}»`);statsChanged=true;await conditionEvents225(unit,before,{...context,reason204:String(command.name)},state);
+        const unit=tokenById119(command.unitId),before=unit&&clone(conditionStateV138(unit));
+        if(unit&&command.name==='prone'&&command.enabled!==false&&!before.prone&&!await canKnockDown312(unit,context))continue;
+        if(!unit||!setConditionV138(unit,String(command.name||''),command.enabled!==false))throw new Error(`SetCondition: неизвестное состояние «${command.name||''}»`);statsChanged=true;await conditionEvents225(unit,before,{...context,reason204:String(command.name)},state);
       }else if(kind==='set_movement_mode'){
         const unit=tokenById119(command.unitId),mode=String(command.mode||'ground');if(!unit||!['ground','flight','swim','climb'].includes(mode))throw new Error('SetMovementMode: допустимы ground, flight, swim, climb');unit.movementModeV138=mode;
       }else if(kind==='reload'){
@@ -4524,7 +4695,7 @@
     context.eventId204 ||=makeId('event');context={...context,unit:context.unit||owner};
     try{
       const actors=list(Combat.getRuntime()?.tokens).filter(actor=>!withdrawn194(actor)&&(!context.lifecycle204||actor.id===owner?.id));
-      const sources=await prepareSources228(collectLuaSources(actors,actor=>scriptSourcesForToken119(actor,hook==='OnShotFired'&&actor.id===context.attacker?.id?context.ammo:null).filter(source=>source.mode!=='reaction')));
+      const sources=await prepareSources228(collectLuaSources(actors,actor=>scriptSourcesForToken119(actor,(hook==='OnShotFired'||hook==='OnHit')&&actor.id===owner?.id&&actor.id===context.attacker?.id?context.ammo:null).filter(source=>source.mode!=='reaction')));
       for(const source of sources){
         if(context.areaSource323&&source.id===context.areaSource323.id&&source.kind===context.areaSource323.kind&&source.ownerToken.id===context.areaSource323.ownerId)continue;
         if(!handlesHook228(source,hook))continue;
@@ -4565,7 +4736,7 @@
       const choice=await combatModal119({title:'Доступна реакция',subtitle:'После применения условия остальных реакций проверяются заново',body,confirm:'ИСПОЛЬЗОВАТЬ РЕАКЦИЮ',decline:'ОТКЛОНИТЬ ОСТАЛЬНЫЕ',read:form=>candidates[Math.max(0,Math.trunc(num(form.elements.reaction?.value,0)))]||null});if(!choice)return state;
       handled.add(choice.ownerToken.id);
       const beforeReaction204=resources204(choice.ownerToken).reaction?.value;const executed=await runInteractiveLuaHookV138(choice,hook,{...context,caster:choice.ownerToken,sourceName:choice.name,scriptSource:choice,damage:state.damage},state);if(executed.cancelled)continue;
-      if(!scripted204(choice)&&reactionAvailable195(choice.ownerToken)&&beforeReaction204===resources204(choice.ownerToken).reaction?.value)spendReaction204(choice.ownerToken);
+      if(!scripted204(choice)&&reactionAvailable195(choice.ownerToken)&&beforeReaction204===resources204(choice.ownerToken).reaction?.value)await spendReaction204(choice.ownerToken);
       appendCombatLog105(Combat.getRuntime(),`${choice.ownerToken.name} использует реакцию «${choice.reactionLabel||choice.name}» (${hook}).`);await sealOperation194('Подтверждена реакция: '+(choice.reactionLabel||choice.name));
     }throw Error('Lua: превышен лимит реакций');}finally{reactionDepth204--;}
   }
@@ -4573,6 +4744,12 @@
   async function expire204(hook,actor,state){const runtime=Combat.getRuntime(),ctx=epochContext204(actor);const expired=duration=>{if(!duration)return false;const phase=hook.endsWith('Start')?'start':'end';if(duration.scope==='manual')return false;if(duration.scope==='scene')return duration.createdScene!==ctx.sceneId;if(duration.scope==='battle')return duration.createdBattle!==ctx.battleId;if(duration.phase!==phase)return false;if(duration.scope==='turn'&&(!['OnTurnStart','OnTurnEnd'].includes(hook)||duration.unitId!==String(actor?.id)))return false;if(duration.scope==='round'&&!['OnRoundStart','OnRoundEnd'].includes(hook))return false;const stamp=hook+':'+Lua204.epoch(duration.scope,ctx);if(duration.last204===stamp)return false;duration.last204=stamp;duration.remaining--;return duration.remaining<=0;};for(const unit of list(runtime?.tokens)){const before=list(unit.timedModifiersV122).length;unit.timedModifiersV122=list(unit.timedModifiersV122).filter(row=>!expired(row.duration204));if(unit.timedModifiersV122.length!==before){refreshRuntimeSources122(Combat.getSceneIdForView?.());updatePlayerHp105(unit);}}for(const thinker of [...list(runtime?.thinkersV125)])if(expired(thinker.duration204)){runtime.thinkersV125=runtime.thinkersV125.filter(row=>row.id!==thinker.id);const source=sourceForThinker125(thinker);if(source)await runInteractiveLuaHookV138(source,'OnThinkerDestroyed',{...thinkerContext125(thinker),reason204:'expired',scriptSource:source},state);}}
   async function emit204(hook,...args){return timedTurn331(hook+'Ms',()=>emitBase331(hook,...args));}
   async function emitBase331(hook,actor,context={},state={damage:0,effects:[]}){if(hook==='OnTurnEnd')await finishWeaponAction312(actor,context);if(eventStack204.length>=12)throw Error('Lua: превышена глубина событий');const event={...context,unit:context.unit||actor,eventId204:context.eventId204||makeId('event'),parentEventId204:context.parentEventId204||eventStack204.at(-1)||''};eventStack204.push(event.eventId204);try{await runAutomaticHooks119(actor,hook,event,state);await chooseReaction119(hook,event,state);await triggerPrepared312(hook,event,state);return state;}finally{eventStack204.pop();}}
+  async function canKnockDown312(unit,context={}){
+    const state={damage:0,effects:[]};
+    await runAutomaticHooks119(unit,'BeforeKnockdown',{...context,lifecycle204:true,unit,target:unit},state);
+    flushLuaEffects119(state);
+    return !state.stopRoute312;
+  }
   async function conditionEvents225(unit,before,context={},state={damage:0,effects:[]}){
     const after=clone(conditionStateV138(unit));
     for(const name of CONDITION_NAMES_V138){
@@ -4603,7 +4780,8 @@
   async function positionEvents204(unit,before,kind,state={damage:0,effects:[]},extra={}){
     const runtime=Combat.getRuntime(),after=centerOf(unit),context={...extra,caster:unit,attacker:unit,target:unit,targets:[unit],unit,movementKind204:kind,oldPosition204:before,newPosition204:after};
     if(dist(before,after)<.000001)return;
-    clearStance229(unit);for(const actor of list(runtime?.tokens))expireAim229(actor);
+    clearMovementStance312(unit);
+    for(const actor of list(runtime?.tokens))expireAim229(actor);
     for(const id of list(runtime?.thinkersV125).map(row=>row.id)){
       const thinker=runtime.thinkersV125.find(row=>row.id===id);if(!thinker||thinker.visualOnly204)continue;
       const g=thinker.geometry204?{...thinker.geometry204,...thinkerPoint125(thinker,runtime)}:Lua204.geometry({...thinker,...thinkerPoint125(thinker,runtime)},hexStepDistance109());
@@ -4665,7 +4843,8 @@
     if(magazine.size>0){magazine.loaded-=shotCost;writeMagazineState118(attacker,weapon,magazine,selected.slot);}
     actualShot312(attacker,{target,ammoSpent:magazine.size>0?shotCost:0});
     if(entered.attackRoll===1)await applyWeaponFumble196(attacker,weapon);
-    const result=rules.resolveManualAttack({attackRoll:entered.attackRoll,defenseRoll:entered.defenseRoll,attackBonus:before.attackBonus+num(entered.attackBonusDelta204),defenseBonus:before.defenseBonus+num(entered.defenseBonusDelta204),damageRoll:entered.damageRoll,damageBonus,criticalRange:shotIndex312===1?weaponAberration254(attacker,weapon,'weapon-3',selected.slot):0,criticalBonus:actionProcs312.critical?0:weaponAberration254(attacker,weapon,'weapon-4',selected.slot),damageReduction:0});
+    const result=await resolveAttackWithReactions312({attackRoll:entered.attackRoll,defenseRoll:entered.defenseRoll,attackBonus:before.attackBonus+num(entered.attackBonusDelta204),defenseBonus:before.defenseBonus+num(entered.defenseBonusDelta204),damageRoll:entered.damageRoll,damageBonus,criticalRange:shotIndex312===1?weaponAberration254(attacker,weapon,'weapon-3',selected.slot):0,criticalBonus:actionProcs312.critical?0:weaponAberration254(attacker,weapon,'weapon-4',selected.slot),damageReduction:0}, context(rolls), before.effects, entered);
+    rolls.defenseRoll=entered.defenseRoll;
     if(result.critical)actionProcs312.critical=true;
     Object.assign(resolvedAttack,attackTotals119(result));
     if(!cancelImmuneAttack263(target,weapon,result)){
@@ -4711,14 +4890,34 @@
     return true;
   }
   async function deployDeviceAt129(pending,point){const scene=Combat.getScene(),runtime=Combat.getRuntime(),operator=list(runtime?.tokens).find(row=>String(row.id)===String(pending?.operatorTokenId));if(!scene||!runtime||!operator)return;if(!canCombatAct129(operator)||isControlledDevice200(operator)||actionSpent191(operator)||operator.burstStateV122){Toast.show('Ход оператора уже завершён','info');local.ui.pendingPlacement=null;return;}const item=deviceInventory129(operator,pending.deviceType).find(row=>String(row.id)===String(pending.entityId)&&(!pending.instanceIdV215||row.instanceIdV215===pending.instanceIdV215));if(!item){Toast.show('Предмет уже отсутствует в инвентаре','err');local.ui.pendingPlacement=null;return;}if(pending.deviceType==='drone'&&linkedDrones129(operator,runtime).length>=operatorIntelligence129(operator)){Toast.show('Достигнут предел связанных дронов','info');local.ui.pendingPlacement=null;return;}const deviceCopy=clone(itemRuntimeStateV138(operator,item,'',pending.instanceIdV215));if(deviceCopy.broken){Toast.show('Нельзя развернуть сломанное устройство','info');return;}const token=createEquipmentUnit105(item.id);if(token)fitTokenToHex107(token,scene,nearestHexCenter107(scene,point));if(token&&window.GRPGUnitSizeV184.distance(operator,token)>1){Toast.show('Устройство размещается в соседнем гексе','info');return;}if(!token||!window.GRPGUnitSizeV184.inBounds(token.unitSize,scene,centerOf(token))||window.GRPGUnitSizeV184.probes(token,centerOf(token)).some(p=>movementBlockedAt(scene,p.x,p.y,token.id,0,true))||!consumeInventoryItem129(operator,item.id,1,deviceCopy.id)){Toast.show('Не удалось развернуть устройство','err');return;}token.operatorTokenIdV129=operator.id;token.deployedItemIdV129=item.id;token.sharesVisionWithPlayers=Boolean(operator.playerId);fitTokenToHex107(token,scene,nearestHexCenter107(scene,point));token.itemInstanceIdV215=deviceCopy.id;token.itemStateV138={[item.id]:deviceCopy};token.weaponMagazinesV118={[item.id]:clone(magazineState118(operator,item))};if(deviceCopy.droneState231){token.hpCurrent=clamp104(deviceCopy.droneState231.hpCurrent,0,token.hpMax);token.weaponMagazinesV118=clone(deviceCopy.droneState231.magazines||{});}token.teamId=operator.teamId||operator.factionId||(operator.playerId?'players':operator.npcId?'npcs':'units');runtime.tokens.push(token);operator.actionUsed=true;local.ui.pendingPlacement=null;Combat.selectedObject={kind:'token',id:token.id};Combat.syncInitiative(scene.id,false);appendCombatLog105(runtime,`${operator.name} ${pending.deviceType==='drone'?'выпускает дрона':'размещает турель'} «${item.name}», расходуя действие.`);Combat.render();await checkpointCombat120('Сцена: размещение устройства',true);}
+  function shepherdRetask312(operator,device,kind){
+    const active=activeDroneCommand129(device);
+    if(!active||!hasShepherd312(operator)||!isDroneToken129(device))return null;
+    if(active.kindV200===kind)return 'Выберите другой тип команды';
+    if(kind==='simple'||active.kindV200==='simple'||active.moduleUsed||device.burstStateV122)return 'Эта команда уже ограничена выполненной операцией';
+    if(!reactionAvailable195(operator))return 'Для изменения приказа нужна Реакция';
+    const epoch=epochContext204(operator);
+    if(operator.droneControlV200?.retaskRound312===epoch.battleId+':'+epoch.round)return 'Приказ уже менялся в этом раунде';
+    return '';
+  }
   function deviceCommandReason200(operator,device,kind){
     if(!canCombatAct129(operator)||isControlledDevice200(operator)||operator.burstStateV122)return 'Команду отдаёт действующий оператор без незаконченной очереди';
     if(!device||String(device.operatorTokenIdV129)!==String(operator.id))return 'Устройство принадлежит другому оператору';
     const link=droneLinkState129(device,operator);if(!link.ok)return link.reason;
     const unfinished=linkedDevices200(operator).find(row=>row.id!==device.id&&activeDroneCommand129(row)&&row.burstStateV122);
     if(unfinished)return 'Сначала завершите очередь другого устройства';
+    const retask=shepherdRetask312(operator,device,kind);if(retask!==null)return retask;
     droneActions225(operator);
-    return window.GRPGCombatDevicesV200.reason(operator,device,kind,deviceEpoch200(operator));
+    return window.GRPGCombatDevicesV200.reason(operator,device,kind,deviceEpoch200(operator),deviceCommandPolicy312(operator,device));
+  }
+  function deviceCommandPolicy312(operator,device){
+    if(!isDroneToken129(device)||!hasDroneImplant312(operator,'rule_implant_drone_neural_interface'))return {};
+    return {neural:true,shepherd:hasShepherd312(operator),reaction:reactionAvailable195(operator)};
+  }
+  async function issueDeviceCommand312(operator,device,kind){
+    const command=window.GRPGCombatDevicesV200.issue(operator,device,kind,deviceEpoch200(operator),Combat.getRuntime().round,deviceCommandPolicy312(operator,device));
+    if(command.costV225==='reaction')await spendReaction204(operator);
+    return command;
   }
   async function commandDrone129(){
     const operator=selectedToken104();if(!inBattle191()||!operator||!canCombatAct129(operator)||isControlledDevice200(operator))return;
@@ -4730,9 +4929,21 @@
     const liveOperator=tokenById119(operator.id),device=tokenById119(response.id);
     if(!liveOperator||!device)return;
     const problem=deviceCommandReason200(liveOperator,device,response.kind);if(problem){Toast.show(problem,'info');return;}
-    window.GRPGCombatDevicesV200.issue(liveOperator,device,response.kind,deviceEpoch200(liveOperator),Combat.getRuntime().round);
+    if(shepherdRetask312(liveOperator,device,response.kind)===''){
+      await spendReaction204(liveOperator);
+      const epoch=epochContext204(liveOperator);
+      liveOperator.droneControlV200.retaskRound312=epoch.battleId+':'+epoch.round;
+      device.droneCommandV129.kindV200=response.kind;
+    }else{
+      await issueDeviceCommand312(liveOperator,device,response.kind);
+    }
+    const emp=list(device.timedModifiersV122).find(row=>row.id==='grpg_emp_skip_operation');
+    if(response.kind==='complex'&&emp){
+      device.timedModifiersV122=device.timedModifiersV122.filter(row=>row!==emp);
+      completeDroneModule129(device);await notifyDevice312(device);
+    }
     Combat.selectedObject={kind:'token',id:device.id};local.ui.action=isTurretToken129(device)?'attack':'move';
-    appendCombatLog105(Combat.getRuntime(),`${liveOperator.name}: ${response.kind==='simple'?'простая бесплатная команда':device.droneCommandV129.costV225==='droneAction'?'команда за DroneAction':'команда за Действие'} — ${device.name}.`);
+    appendCombatLog105(Combat.getRuntime(),`${liveOperator.name}: ${response.kind==='simple'?'простая бесплатная команда':device.droneCommandV129.costV225==='droneAction'?'команда за DroneAction':device.droneCommandV129.costV225==='reaction'?'команда Shepherd за Реакцию':'команда за Действие'} — ${device.name}.`);
     await checkpointCombat120('Команда устройству',false);Combat.render();
   }
   async function finishDeviceCommand200(){
@@ -4742,7 +4953,7 @@
     const operator=operatorForDrone129(token);if(operator)Combat.selectedObject={kind:'token',id:operator.id};
     await checkpointCombat120('Завершение команды устройства',false);Combat.render();
   }
-  async function useActiveEquipment129(itemId){const runtime=Combat.getRuntime(),token=selectedToken104(),source=activeEquipmentForToken129(token).find(row=>String(row.id)===String(itemId));if(!runtime||!token||!source)return;if(source.raw?.type==='weapon'&&heavyBlocked195(token)&&isHeavyWeapon129(source.raw)){Toast.show('Травма 3-й степени запрещает использование тяжёлого оружия','info');return;}await policy204(source);if(!canCombatAct129(token)||(actionSpent191(token)&&!scripted204(source))){Toast.show('Активное использование сейчас недоступно','info');return;}if(token.burstStateV122){Toast.show('Сначала завершите скорострельную очередь','info');return;}if(local.lua119.busy)return;local.lua119.busy=true;try{const item=source.raw||equipmentItem105(source.id)||{},state={damage:0,effects:[]},context={caster:token,attacker:token,target:null,targets:[],ability:item,sourceName:source.name,scriptSource:source,inputs:{},targetRequests:{}};const phase=await runInteractiveLuaHookV138(source,'OnAbilityPhaseStart',context,state);if(phase.cancelled)return;Object.assign(context,{inputs:phase.context.inputs,targetRequests:phase.context.targetRequests,answers204:phase.context.answers204});refreshPreviewDom104();const requestedIds=unique(Object.values(context.targetRequests||{}).flat()),targets=requestedIds.map(tokenById119).filter(Boolean);context.targets=targets;context.target=targets[0]||null;if(context.target)context.position=centerOf(context.target);const shotBefore=shotSequence247;const executed=await runInteractiveLuaHookV138(source,'OnAbilityExecuted',context,state);if(executed.cancelled)return;if(isControlledDevice200(token)&&!droneLinkState129(token).ok)throw Error('Управление устройством потеряно');if(!phase.result.hasHook&&!executed.result.hasHook)throw new Error('В скрипте нет OnAbilityPhaseStart или OnAbilityExecuted');if(item.shotSoundId247&&shotBefore===shotSequence247)audioApi()?.play?.(item.shotSoundId247);if(isControlledDevice200(token)){completeDroneModule129(token);await notifyDevice312(token);}else if(!scripted204(source))token.actionUsed=true;appendCombatLog105(runtime,`${token.name} использует «${item.activeUseLabel||source.name}»${targets.length?` по целям: ${targets.map(row=>row.name).join(', ')}`:''}.`);Combat.render();flushLuaEffects119(state);await checkpointCombat120('Сцена: активное снаряжение',true);}catch(error){operationFailure194(error);console.error('SCENE_ACTIVE_EQUIPMENT_V129',error);Toast.show(String(error?.message||error),'err');}finally{local.lua119.busy=false;updateOperation191();if(UI.activeModuleId==='combat')Combat.render();}}
+  async function useActiveEquipment129(itemId){const runtime=Combat.getRuntime(),token=selectedToken104(),source=activeEquipmentForToken129(token).find(row=>String(row.id)===String(itemId));if(!runtime||!token||!source)return;if(source.raw?.type==='weapon'&&heavyBlocked195(token)&&isHeavyWeapon129(source.raw)){Toast.show('Травма 3-й степени запрещает использование тяжёлого оружия','info');return;}await policy204(source);if(!canCombatAct129(token)||(actionSpent191(token)&&!scripted204(source))){Toast.show('Активное использование сейчас недоступно','info');return;}if(token.burstStateV122){Toast.show('Сначала завершите скорострельную очередь','info');return;}if(local.lua119.busy)return;local.lua119.busy=true;try{const item=source.raw||equipmentItem105(source.id)||{},state={damage:0,effects:[]},context={caster:token,attacker:token,target:null,targets:[],ability:item,sourceName:source.name,scriptSource:source,inputs:{},targetRequests:{}};const phase=await runInteractiveLuaHookV138(source,'OnAbilityPhaseStart',context,state);if(phase.cancelled)return;Object.assign(context,{inputs:phase.context.inputs,targetRequests:phase.context.targetRequests,answers204:phase.context.answers204});refreshPreviewDom104();const requestedIds=unique(Object.values(context.targetRequests||{}).flat()),targets=requestedIds.map(tokenById119).filter(Boolean);context.targets=targets;context.target=targets[0]||null;if(context.target)context.position=centerOf(context.target);const shotBefore=shotSequence247;const executed=await runInteractiveLuaHookV138(source,'OnAbilityExecuted',context,state);if(executed.cancelled)return;if(isControlledDevice200(token)&&!droneLinkState129(token).ok)throw Error('Управление устройством потеряно');if(!phase.result.hasHook&&!executed.result.hasHook)throw new Error('В скрипте нет OnAbilityPhaseStart или OnAbilityExecuted');if(item.shotSoundId247&&shotBefore===shotSequence247)audioApi()?.play?.(item.shotSoundId247);if(isControlledDevice200(token)&&state.applied204){completeDroneModule129(token,shotBefore===shotSequence247);await notifyDevice312(token);}else if(!isControlledDevice200(token)&&!scripted204(source))token.actionUsed=true;appendCombatLog105(runtime,`${token.name} использует «${item.activeUseLabel||source.name}»${targets.length?` по целям: ${targets.map(row=>row.name).join(', ')}`:''}.`);Combat.render();flushLuaEffects119(state);await checkpointCombat120('Сцена: активное снаряжение',true);}catch(error){operationFailure194(error);console.error('SCENE_ACTIVE_EQUIPMENT_V129',error);Toast.show(String(error?.message||error),'err');}finally{local.lua119.busy=false;updateOperation191();if(UI.activeModuleId==='combat')Combat.render();}}
   async function reloadWeapon118(){
     const initial=reloadAvailability120(),scene=Combat.getScene();
     if(!initial.enabled){Toast.show(initial.reason||'Перезарядка недоступна','info');return;}
@@ -4794,6 +5005,10 @@
     if(!target||weapon?.id!==aim.weaponId||itemBrokenV138(token,weapon)||!aimAvailable229(token,target,weapon))token.aim229=null;
   }
   function clearStance229(token){token.aim229=null;token.brace229=null;}
+  function clearMovementStance312(token){
+    token.brace229=null;
+    if(token.aim229&&!list(entityForTokenBase311(token)?.skills).includes('skill_grpg_mercury_trace_v5'))token.aim229=null;
+  }
   function helpFor229(token,type){
     const help=token?.help229;
     return help&&(help.type==='any'||help.type===type)?help:null;
@@ -5137,7 +5352,7 @@
     let usedFinisher=activeBurst?.aberrationFinisher255===true;
     const hadHit=activeBurst?.aberrationHit258===true;
     const immuneTargets=list(activeBurst?.immuneTargets263).slice();
-    const alreadyCritical=activeBurst?.aberrationCritical254===true,shotIndex=activeBurst&&String(activeBurst.weaponId)===String(selectedWeapon.id)?activeBurst.nextShot:1,maxShots=inBattle191()?(activeBurst?.maxShots||rapidFireShots122(selectedWeapon)):1,targetSwitches=Math.max(0,num(activeBurst?.targetSwitches))+(activeBurst?.lastTargetId&&String(activeBurst.lastTargetId)!==String(selectedTarget.id)?1:0),burstPenalty=window.GRPGCombatRulesV119.burstPenalty(shotIndex,targetSwitches,selectedAttacker.brace229?.weaponId===selectedWeapon.id);
+    const alreadyCritical=activeBurst?.aberrationCritical254===true,shotIndex=activeBurst&&String(activeBurst.weaponId)===String(selectedWeapon.id)?activeBurst.nextShot:1,maxShots=inBattle191()?(activeBurst?.maxShots||rapidFireShots122(selectedWeapon,selectedAttacker)):1,targetSwitches=Math.max(0,num(activeBurst?.targetSwitches))+(activeBurst?.lastTargetId&&String(activeBurst.lastTargetId)!==String(selectedTarget.id)?1:0),burstPenalty=window.GRPGCombatRulesV119.burstPenalty(shotIndex,targetSwitches,selectedAttacker.brace229?.weaponId===selectedWeapon.id);
     const from = centerOf(selectedAttacker), to = centerOf(selectedTarget), max = shotRange229(selectedAttacker,selectedWeapon), distance = window.GRPGUnitSizeV184.distance(selectedAttacker,selectedTarget);
     local.preview = makeRoutePreview104(to, true); refreshPreviewDom104();
     if (distance > Math.floor(max + 1e-6)) { Toast.show(`Цель вне дальности: ${hexLabel109(distance)} / ${hexLabel109(max)}`, 'info'); return; }
@@ -5192,7 +5407,8 @@
       if(magazine.size>0){const currentMagazine=magazineState118(attacker,weapon);if(currentMagazine.loaded<shotCost)throw new Error('Патроны были израсходованы другим действием');currentMagazine.loaded-=shotCost;writeMagazineState118(attacker,weapon,currentMagazine);magazine.loaded=currentMagazine.loaded;magazine.ammoTypeId=currentMagazine.ammoTypeId;}
       actualShot312(attacker,{target,ammoSpent:magazine.size>0?shotCost:0});
       if(entered.attackRoll===1)await applyWeaponFumble196(attacker,weapon);
-      const result=rules.resolveManualAttack({attackRoll:entered.attackRoll,defenseRoll:entered.defenseRoll,attackBonus:num(beforeState.attackBonus,hitBonus)+num(entered.attackBonusDelta204),defenseBonus:num(beforeState.defenseBonus,defense.defenseBonus)+num(entered.defenseBonusDelta204),damageRoll:entered.damageRoll,damageBonus:damageBonus+num(entered.aimApplied229),criticalRange:shotIndex===1?weaponAberration254(attacker,weapon,'weapon-3'):0,criticalBonus:alreadyCritical?0:weaponAberration254(attacker,weapon,'weapon-4'),damageReduction:0});
+      const result=await resolveAttackWithReactions312({attackRoll:entered.attackRoll,defenseRoll:entered.defenseRoll,attackBonus:num(beforeState.attackBonus,hitBonus)+num(entered.attackBonusDelta204),defenseBonus:num(beforeState.defenseBonus,defense.defenseBonus)+num(entered.defenseBonusDelta204),damageRoll:entered.damageRoll,damageBonus:damageBonus+num(entered.aimApplied229),criticalRange:shotIndex===1?weaponAberration254(attacker,weapon,'weapon-3'):0,criticalBonus:alreadyCritical?0:weaponAberration254(attacker,weapon,'weapon-4'),damageReduction:0}, {...context,attacker,target,weapon}, beforeState.effects, entered);
+      context.defenseRoll=entered.defenseRoll;
       Object.assign(context,attackTotals119(result));
       const cancelled=cancelImmuneAttack263(target,weapon,result,immuneTargets);
       if(!cancelled&&jamOnHit258(attacker,weapon,result)){

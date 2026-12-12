@@ -77,7 +77,7 @@
       actor.aim229=null;actor.brace229=null;
       if(kind==='scene')actor.help229=null;
       actor.usage193={...(actor.usage193||{}),battle:{},...(kind==='scene'?{scene:{}}:{})};
-      actor.timedModifiersV122=rows(actor.timedModifiersV122).filter(m=>m.resetScope193!=='battle'&&m.duration204?.scope!=='battle'&&(kind!=='scene'||m.resetScope193!=='scene'&&m.duration204?.scope!=='scene'));
+      actor.timedModifiersV122=rows(actor.timedModifiersV122).filter(m=>m.id!=='grpg_aquila_applied'&&m.resetScope193!=='battle'&&m.duration204?.scope!=='battle'&&(kind!=='scene'||m.resetScope193!=='scene'&&m.duration204?.scope!=='scene'));
     }
   }
   function order(session,runtime,resetTurn=false){
