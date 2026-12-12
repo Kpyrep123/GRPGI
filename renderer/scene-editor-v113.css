@@ -1,6 +1,5 @@
 /* GRPGI v1.0.108 — stable local scene editor */
 #mod-combat .fs-body { min-height: 0; overflow: hidden; }
-#mod-combat .fs-header { flex: 0 0 auto; }
 .scene-editor-v104 {
   display: grid;
   grid-template-columns: minmax(230px, 280px) minmax(420px, 1fr) minmax(270px, 330px);
@@ -94,6 +93,27 @@
 
 .scene-board-shell-v104 { grid-column:2; grid-row:2; display:grid; grid-template-rows:minmax(0,1fr) auto; overflow:hidden; }
 .scene-stage-viewport-v104 { position:relative; min-height:0; overflow:hidden; background:#070b10; touch-action:none; }
+.scene-selected-unit-v104 {
+  position:absolute;
+  z-index:3;
+  left:10px;
+  bottom:10px;
+  max-width:min(42rem, calc(100% - 20px));
+  padding:4px 7px;
+  color:#f0ece1;
+  background:#080d13db;
+  font-size:12px;
+  line-height:1.45;
+  overflow-wrap:anywhere;
+  pointer-events:none;
+}
+.scene-selected-unit-v104 > strong { color:#e7ca91; }
+.scene-selected-states-v104 {
+  display:-webkit-box;
+  -webkit-box-orient:vertical;
+  -webkit-line-clamp:2;
+  overflow:hidden;
+}
 .scene-board-frame-v104 { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; pointer-events:none; }
 .scene-stage-v104 { position:relative; width:100%; height:100%; min-width:1px; min-height:1px; overflow:visible; transform-origin:center center; pointer-events:auto; background:#0b1420; box-shadow:0 0 0 1px rgba(255,255,255,.13), 0 10px 35px rgba(0,0,0,.38); }
 .scene-stage-v104 .combat-stage-bg { position:absolute; inset:0; z-index:0; background-position:center; background-size:100% 100%; background-repeat:no-repeat; pointer-events:none; }
@@ -307,8 +327,10 @@
 #mod-combat.fs-module.open,
 #mod-combat.fs-module.window-enter-v37,
 #mod-combat.fs-module.open.window-enter-v37 {
-  height:100vh !important;
-  max-height:100vh !important;
+  height:100dvh !important;
+  max-height:100dvh !important;
+  box-sizing:border-box;
+  padding:10px 12px !important;
   min-height:0 !important;
   overflow:hidden !important;
 }
@@ -316,8 +338,9 @@
 #mod-combat #combat-content {
   display:block !important;
   width:100% !important;
-  height:calc(100vh - 90px) !important;
-  max-height:calc(100vh - 90px) !important;
+  height:100% !important;
+  max-height:100% !important;
+  box-sizing:border-box;
   min-height:0 !important;
   overflow:hidden !important;
 }
@@ -327,19 +350,23 @@
   max-height:100% !important;
   min-height:0 !important;
   overflow:hidden !important;
-  grid-template-rows:58px minmax(0,1fr) !important;
+  grid-template-rows:auto minmax(0,1fr);
   align-items:stretch;
 }
 .scene-top-v104 {
   position:relative;
-  height:58px;
-  min-height:58px;
-  max-height:58px;
+  min-height:42px;
+  padding:4px 6px;
   flex-wrap:nowrap !important;
   overflow:visible !important;
   z-index:40;
 }
-.scene-top-title-v104 { flex:0 1 250px; min-width:150px; }
+.scene-top-title-v104 { flex:0 1 250px; min-width:115px; display:flex; align-items:baseline; gap:7px; }
+.scene-top-title-v104 > b { min-width:0; overflow:hidden; text-overflow:ellipsis; }
+.scene-top-title-v104 > small { flex:none; }
+@media (max-width:1100px) {
+  .scene-top-title-v104 > small { display:none; }
+}
 .scene-top-controls-v104 {
   flex:1 1 auto !important;
   flex-wrap:nowrap !important;
@@ -347,10 +374,14 @@
   overflow-x:auto;
   overflow-y:hidden;
   scrollbar-width:thin;
-  min-height:40px;
-  padding-bottom:2px;
+  min-height:32px;
 }
-.scene-top-controls-v104 > * { flex:0 0 auto; }
+.scene-top-controls-v104 > *,
+.scene-top-v104 > .scene-close-v104 { flex:0 0 auto; }
+.scene-top-controls-v104 > button,
+.scene-top-v104 > .scene-close-v104 { min-height:30px; padding:4px 9px; font-size:10px; white-space:nowrap; }
+.scene-empty-v104 { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:10px; }
+.scene-empty-v104 > .scene-close-v104 { margin-inline-start:auto; }
 .scene-sound-drawer-v104 {
   position:absolute;
   left:0;
@@ -393,7 +424,6 @@
 .scene-board-shell-v104 {
   min-height:0 !important;
   height:100% !important;
-  grid-template-rows:minmax(0,1fr) 50px !important;
   overflow:hidden !important;
 }
 .scene-stage-viewport-v104 { min-height:0 !important; height:100% !important; overflow:hidden !important; }
@@ -672,6 +702,19 @@ body.combat-stability-v108 #gm-dock-btn {
 
 /* v193: game scene lifetime is distinct from map preparation/publication. */
 .scene-session-stack-v193{min-height:0;max-height:36vh;overflow:auto;overscroll-behavior:contain}.scene-lifecycle-v193{display:flex;align-items:center;flex-wrap:wrap;gap:7px;padding:7px 12px;background:#101b25;border-bottom:1px solid #71869a40;font-size:11px;color:#aac1d1}.scene-lifecycle-v193 button{font-size:10px;padding:6px 9px}.scene-lifecycle-v193 strong{width:100%;color:#dfc388;font-size:12px}
+
+/* Keep session controls readable without fixing the map to a smaller row. */
+.scene-center-v104 .scene-session-stack-v193 { max-height:min(28dvh, 176px); }
+.scene-center-v104 :is(.scene-session-v191,.scene-lifecycle-v193) { padding:4px 8px; }
+.scene-center-v104 .scene-session-v191 > div { gap:5px; margin:2px 0; }
+.scene-center-v104 :is(.scene-session-v191,.scene-lifecycle-v193) button {
+  min-height:30px;
+  padding:4px 8px;
+  font-size:10px;
+}
+@media (max-height:760px) {
+  .scene-center-v104 .scene-session-stack-v193 { max-height:24dvh; }
+}
 
 .scene-operation-v194{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:8px 12px;border-bottom:1px solid #b3976266;background:#292418;color:#e0c98f;font-size:12px}.scene-operation-v194 span{flex:1;min-width:160px}.scene-operation-v194 button{font-size:11px}
 .scene-operation-v194{position:sticky;bottom:0;z-index:2}.scene-operation-v194 span{overflow-wrap:anywhere}

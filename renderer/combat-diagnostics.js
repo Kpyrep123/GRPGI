@@ -1,5 +1,6 @@
 (() => {
   'use strict';
+  if (window.electronAPI?.combatDiagnosticsEnabled !== true || window.electronAPI.isPackaged !== false) return;
   const limit = 12000;
   let active = null;
   let report = null;

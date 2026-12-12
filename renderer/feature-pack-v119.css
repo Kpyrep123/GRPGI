@@ -1,43 +1,37 @@
 /* GRPGI v1.0.119 — command deck always remains inside the combat viewport */
-.scene-board-shell-v104{
-  grid-template-rows:minmax(0,1fr) clamp(88px,24vh,190px)!important;
-}
 .scene-command-deck-v118{
   min-width:0;
-  min-height:0;
-  height:100%;
-  overflow:hidden;
   display:grid;
-  grid-template-rows:auto minmax(0,1fr);
+  grid-template-rows:auto auto;
   overscroll-behavior:contain;
 }
 .scene-measurebar-v118{
-  min-height:34px;
-  max-height:38px;
-  overflow-x:auto!important;
-  overflow-y:hidden!important;
-  flex-wrap:nowrap!important;
+  min-height:0;
+  padding:2px 6px;
+  overflow-x:auto;
+  flex-wrap:nowrap;
 }
 .scene-character-actions-v118{
   min-height:0!important;
   height:auto!important;
-  max-height:none!important;
+  max-height:min(25dvh, 185px)!important;
+  padding:4px 6px;
   overflow-x:hidden!important;
   overflow-y:auto!important;
   flex-wrap:wrap!important;
   align-content:flex-start;
   white-space:normal!important;
-  scrollbar-gutter:stable;
   overscroll-behavior:contain;
 }
-.scene-character-actions-v118>.scene-action-spacer-v104{flex:1 1 18px!important}
-.scene-character-actions-v118 .scene-skill-actions-v118{flex-wrap:wrap;min-width:0}
-
-@media(max-height:700px){
-  .scene-board-shell-v104{grid-template-rows:minmax(0,1fr) 108px!important}
+.scene-character-actions-v118 button{
+  min-height:30px;
+  padding:4px 8px;
+  font-size:10px;
 }
-@media(max-width:760px){
-  .scene-board-shell-v104{grid-template-rows:minmax(0,1fr) clamp(104px,29vh,210px)!important}
+.scene-character-actions-v118>.scene-action-spacer-v104{flex:1 1 0!important}
+.scene-character-actions-v118 .scene-skill-actions-v118{flex-wrap:wrap;min-width:0}
+@media(max-height:760px){
+  .scene-character-actions-v118{max-height:min(18dvh, 120px)!important}
 }
 
 .lua-editor-v119{margin-top:14px;padding:12px;border:1px solid rgba(125,249,255,.2);border-radius:10px;background:rgba(4,13,23,.45)}

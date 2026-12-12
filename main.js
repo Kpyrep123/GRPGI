@@ -3354,6 +3354,10 @@ ipcMain.on('app:isPackaged', event => {
   event.returnValue = app.isPackaged;
 });
 
+ipcMain.on('app:combatDiagnosticsEnabled', event => {
+  event.returnValue = !app.isPackaged && process.env.npm_lifecycle_event === 'start';
+});
+
 ipcMain.on('app:getVersion', event => {
   event.returnValue = app.getVersion();
 });

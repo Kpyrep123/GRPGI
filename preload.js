@@ -3,6 +3,7 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron');
 contextBridge.exposeInMainWorld('electronAPI', {
   version: process.versions.electron,
   isPackaged: ipcRenderer.sendSync('app:isPackaged'),
+  combatDiagnosticsEnabled: ipcRenderer.sendSync('app:combatDiagnosticsEnabled'),
   appVersion: ipcRenderer.sendSync('app:getVersion'),
   loadState: () => ipcRenderer.invoke('state:load'),
   saveState: payload => ipcRenderer.invoke('state:save', payload),
