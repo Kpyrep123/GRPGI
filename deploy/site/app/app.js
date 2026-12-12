@@ -3706,6 +3706,11 @@ function drawWebEraSystemMarkerV1050(ctx, p, r, palette, active = false, markerC
     updateChatUnreadIndicatorsV1065();
   }
 
+  const combatLive = window.GRPGCombatLiveWeb?.create({
+    identity:()=>App.session?.authTokenV212&&!isGuestSession()?JSON.stringify([App.config.url,App.config.campaignId,logicalCampaignIdV1062(),App.session.userId,App.session.authTokenV212]):'',
+    campaign:logicalCampaignIdV1062,
+    call:(action,data,signal)=>pbFetch(App.config,'/api/grpgi/auth-v212/battle-live/'+action,{method:'POST',json:data,signal})
+  });
   function renderCurrentScreen() {
     if (App.ui.screen !== 'hub-v153' && $('#screen-hub-v153')?.classList.contains('active')) window.GRPGHubV153?.leave?.();
     if (App.ui.screen !== 'home') { App.ui.galaxyDesktopActive = false; WebGalaxyMap.destroy(); }
@@ -3722,6 +3727,10 @@ function drawWebEraSystemMarkerV1050(ctx, p, r, palette, active = false, markerC
     if (App.ui.screen === 'archive') renderArchive();
     if (App.ui.screen === 'market') renderMarket();
     if (App.ui.screen === 'tasks') renderTasks();
+    if (App.ui.screen === 'battle-live') {
+      setTopbar('Боевая сцена','');
+      combatLive?.show($('#screen-battle-live'));
+    } else if ($('#screen-battle-live')?.firstElementChild) combatLive?.leave();
     if (social) renderGalaGram();
     if (App.ui.screen === 'combat' && !RUNTIME.hideCombat) renderCombat();
     if (App.ui.screen === 'profile') renderProfile();

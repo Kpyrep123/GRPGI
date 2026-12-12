@@ -314,7 +314,7 @@
     const op=operation194;op.record.status='intermediate';op.record.stage=String(label);op.record.profiles=changedProfiles194();op.record.profileSaved=false;
     // A confirmed reaction survives cancellation of the parent. A failed write keeps the same payload for retry.
     op.boundary=snapshot194();op.confirmed=true;
-    try{await writeOperation194(op.record);}catch(error){op.persistenceFailed=true;recovery194=op.record;throw error;}
+    try{await writeOperation194(op.record);publishWebBattleStep();}catch(error){op.persistenceFailed=true;recovery194=op.record;throw error;}
   }
   async function finishRecord194(record,status){
     const journal=journal194(),oldHistory=journal.history;
@@ -373,6 +373,7 @@
       await writeOperation194(record);
       const result=await persistCombatProfiles105('Повтор сохранения боевого результата',{immediate:true});if(result?.ok===false)throw Error(result.message||'Не удалось сохранить профиль');record.profileSaved=true;
       await finishRecord194(record,record.status==='applied'?'applied':record.status==='cancelled'?'cancelled':'partial');
+      publishWebBattleStep();
     }catch(error){record.error=String(error?.message||error);Toast.show(record.error,'err');}
     finally{retrying194=false;updateOperation191();if(UI.activeModuleId==='combat')Combat.render();if(navigation194&&!recovery194){const next=navigation194;navigation194=null;queueMicrotask(next);}}
   }
@@ -714,7 +715,11 @@
     // profile/world save that replaces App.state while the window is open.
     collectStoreFromRuntime();
     clearTimeout(local.saveTimer);
-    local.saveTimer = setTimeout(() => { local.saveTimer = 0; saveStoreNow(); }, SAVE_DELAY);
+    local.saveTimer = setTimeout(async () => {
+      local.saveTimer = 0;
+      const saved=await saveStoreNow();
+      if(!operation194&&!recovery194&&saved?.ok&&saved.status!=='deferred-operation')publishWebBattleStep();
+    }, SAVE_DELAY);
   }
   async function checkpointCombat120(reason='Боевое действие',saveProfiles=false) {
     clearTimeout(local.saveTimer); local.saveTimer=0;
@@ -739,6 +744,7 @@
     }
     if(op&&profileResult?.ok!==false){op.record.profileSaved=true;op.boundary=snapshot194();op.confirmed=true;}
     broadcastScene104();
+    publishWebBattleStep();
     return {...sceneResult,profileOk:profileResult?.ok!==false,profileResult};
   }
 
@@ -878,7 +884,7 @@
     return `<button type="button" data-player-names322 aria-pressed="${scene.showTokenNames322!==false}" title="Показать или скрыть подписи токенов на втором экране">ИМЕНА ИГРОКАМ · ${scene.showTokenNames322===false?'ВЫКЛ':'ВКЛ'}</button>`;
   }
   function renderSession191(scene,runtime){
-    return `<section class="scene-session-v191" aria-label="Режим сцены"><div><b>${!activeMap193()?'ПОДГОТОВКА КАРТЫ':inBattle191(scene)?'БОЕВОЙ РЕЖИМ':'ОБЫЧНЫЙ РЕЖИМ'}</b><button class="secondary" type="button" data-battle-mode191>${inBattle191(scene)?'ПРИОСТАНОВИТЬ БОЙ':runtime.battleStarted191?'ПРОДОЛЖИТЬ БОЙ':'НАЧАТЬ БОЙ'}</button><button class="primary" type="button" data-publish191>ПОКАЗАТЬ ИГРОКАМ</button>${playerNamesButton322(scene)}<span>На экране: ${html(COMBAT_SCENES[local.store?.publishedSceneId191]?.name||'ничего не опубликовано')}</span><span role="status" data-operation191>${html(operationReason191()||'Готово')}</span></div></section>`;
+    return `<section class="scene-session-v191" aria-label="Режим сцены"><div><b>${!activeMap193()?'ПОДГОТОВКА КАРТЫ':inBattle191(scene)?'БОЕВОЙ РЕЖИМ':'ОБЫЧНЫЙ РЕЖИМ'}</b><button class="secondary" type="button" data-battle-mode191>${inBattle191(scene)?'ПРИОСТАНОВИТЬ БОЙ':runtime.battleStarted191?'ПРОДОЛЖИТЬ БОЙ':'НАЧАТЬ БОЙ'}</button><button class="primary" type="button" data-publish191>ПОКАЗАТЬ ИГРОКАМ</button>${renderWebBattleControl()}${playerNamesButton322(scene)}<span>На экране: ${html(COMBAT_SCENES[local.store?.publishedSceneId191]?.name||'ничего не опубликовано')}</span><span role="status" data-operation191>${html(operationReason191()||'Готово')}</span></div></section>`;
   }
   Combat.nextTurn = async function(options={}) {
     const runtime = this.getRuntime();
@@ -2152,16 +2158,16 @@
   function playerVisionSources112(scene,runtime){
     return window.GRPGCombatVisionV225.sources(scene,{...runtime,tokens:list(runtime?.tokens).map(token=>({...token,droneShareVision225:droneShareVision225(token)}))}).map(token=>({token,origin:centerOf(token),radius:Math.max(0,Math.floor(tokenVisionCells(token,scene)+1e-6))}));
   }
-  function visibleHexCells112(scene,runtime){
+  function visibleHexCells112(scene,runtime,sources=playerVisionSources112(scene,runtime),readBlockers){
     const cells=new Map();
-    for(const src of playerVisionSources112(scene,runtime)){
+    for(const src of sources){
       const center=nearestHexNode108(scene,src.origin),cc=oddQToCube109(center),radius=src.radius;
       for(let dx=-radius;dx<=radius;dx++){
         const yMin=Math.max(-radius,-dx-radius),yMax=Math.min(radius,-dx+radius);
         for(let dy=yMin;dy<=yMax;dy++){
           const dz=-dx-dy,cube={x:cc.x+dx,y:cc.y+dy,z:cc.z+dz},off=cubeToOddQ109(cube),node=hexNode108(scene,off.col,off.row);
           if(!node)continue;
-          if((node.col!==center.col||node.row!==center.row)&&sightSegmentBlocked105(scene,src.origin,node,[src.token.id]))continue;
+          if((node.col!==center.col||node.row!==center.row)&&sightSegmentBlocked105(scene,src.origin,node,[src.token.id],readBlockers))continue;
           cells.set(`${node.col}:${node.row}`,node);
         }
       }
@@ -2985,7 +2991,7 @@
   }
   function renderTactical226(scene,runtime){
     const current=Combat.getCurrentTurnToken?.(),selected=selectedToken104(),tokens=new Map(list(runtime.tokens).map(token=>[token.id,token]));
-    return `<div class="scene-tactical-v226"><header class="battle-top-v226"><div class="battle-title-v226"><small>БОЕВОЙ РЕЖИМ · РАУНД ${Math.max(1,num(runtime.round,1))}</small><b>${html(scene.name)}</b></div><div class="battle-top-actions-v226"><button type="button" data-battle-current226>ТЕКУЩИЙ ЮНИТ</button><button type="button" data-publish191>ПОКАЗАТЬ ИГРОКАМ</button><button type="button" data-battle-mode191>ПАУЗА БОЯ</button><button type="button" data-battle-tools226 aria-expanded="${Boolean(local.ui.battleTools226)}" aria-controls="battle-tools226">ИНСТРУМЕНТЫ ДМа</button>${renderSceneClose104()}</div></header><main class="battle-map-v226">${renderBoard104(scene,runtime,true)}<nav class="battle-order-v226 battle-order-overlay-v227" aria-label="Очередь ходов">${window.GRPGCombatPresentationV227.order(list(runtime.initiativeOrder).map(id=>tokens.get(id)).filter(Boolean),{currentId:current?.id,selectedId:selected?.id,interactive:true,showNpcHealth:true})}</nav><div class="battle-map-tools-v226">${actionButton('select','ВЫБОР')}${actionButton('pan','РУКА')}${actionButton('measure','ЛИНЕЙКА')}<button type="button" data-player-sides231>СТОРОНЫ ЭКРАНА</button>${playerNamesButton322(scene)}<button type="button" data-player-camera247>Камера игроков · ${scene.playerCameraMode247==='full'?'Вся карта':'Вид ДМа'}</button><span>${html({height:'Обведите контур этажа',move:'Выберите гекс назначения',attack:'Выберите цель атаки',grenade:'Укажите точку броска гранаты'}[local.ui.action]||'Выберите участника')}</span></div><div class="battle-feedback-v226">${renderOperation194()}<span role="status" data-operation191>${html(operationReason191()||'')}</span></div></main>${renderBattleHud226(scene,runtime)}${local.ui.battleTools226?`<aside class="battle-tools-v226" id="battle-tools226" aria-label="Инструменты ДМа"><header><b>ИНСТРУМЕНТЫ ДМа</b><button type="button" data-battle-tools226 aria-label="Закрыть инструменты ДМа">ЗАКРЫТЬ</button></header><details open><summary>Сцена и участники</summary>${renderLifecycle193(scene,runtime)}</details><details><summary>Карты и объекты</summary>${renderLeft104()}</details><details open><summary>Инспектор</summary>${renderInspector104(scene,runtime)}</details><details><summary>Экран, звук и архив</summary>${renderTop104(scene,runtime,false)}</details><details><summary>Шаблоны и измерения</summary>${actionButton('circle','КРУГ')}${actionButton('cone','КОНУС')}${actionButton('wall','СТЕНА')}${actionButton('area','ОБЛАСТЬ')}${actionButton('height','ВЫСОТА')}${actionButton('clear','ОЧИСТИТЬ')}</details></aside>`:''}</div>`;
+    return `<div class="scene-tactical-v226"><header class="battle-top-v226"><div class="battle-title-v226"><small>БОЕВОЙ РЕЖИМ · РАУНД ${Math.max(1,num(runtime.round,1))}</small><b>${html(scene.name)}</b></div><div class="battle-top-actions-v226"><button type="button" data-battle-current226>ТЕКУЩИЙ ЮНИТ</button><button type="button" data-publish191>ПОКАЗАТЬ ИГРОКАМ</button>${renderWebBattleControl()}<button type="button" data-battle-mode191>ПАУЗА БОЯ</button><button type="button" data-battle-tools226 aria-expanded="${Boolean(local.ui.battleTools226)}" aria-controls="battle-tools226">ИНСТРУМЕНТЫ ДМа</button>${renderSceneClose104()}</div></header><main class="battle-map-v226">${renderBoard104(scene,runtime,true)}<nav class="battle-order-v226 battle-order-overlay-v227" aria-label="Очередь ходов">${window.GRPGCombatPresentationV227.order(list(runtime.initiativeOrder).map(id=>tokens.get(id)).filter(Boolean),{currentId:current?.id,selectedId:selected?.id,interactive:true,showNpcHealth:true})}</nav><div class="battle-map-tools-v226">${actionButton('select','ВЫБОР')}${actionButton('pan','РУКА')}${actionButton('measure','ЛИНЕЙКА')}<button type="button" data-player-sides231>СТОРОНЫ ЭКРАНА</button>${playerNamesButton322(scene)}<button type="button" data-player-camera247>Камера игроков · ${scene.playerCameraMode247==='full'?'Вся карта':'Вид ДМа'}</button><span>${html({height:'Обведите контур этажа',move:'Выберите гекс назначения',attack:'Выберите цель атаки',grenade:'Укажите точку броска гранаты'}[local.ui.action]||'Выберите участника')}</span></div><div class="battle-feedback-v226">${renderOperation194()}<span role="status" data-operation191>${html(operationReason191()||'')}</span></div></main>${renderBattleHud226(scene,runtime)}${local.ui.battleTools226?`<aside class="battle-tools-v226" id="battle-tools226" aria-label="Инструменты ДМа"><header><b>ИНСТРУМЕНТЫ ДМа</b><button type="button" data-battle-tools226 aria-label="Закрыть инструменты ДМа">ЗАКРЫТЬ</button></header><details open><summary>Сцена и участники</summary>${renderLifecycle193(scene,runtime)}</details><details><summary>Карты и объекты</summary>${renderLeft104()}</details><details open><summary>Инспектор</summary>${renderInspector104(scene,runtime)}</details><details><summary>Экран, звук и архив</summary>${renderTop104(scene,runtime,false)}</details><details><summary>Шаблоны и измерения</summary>${actionButton('circle','КРУГ')}${actionButton('cone','КОНУС')}${actionButton('wall','СТЕНА')}${actionButton('area','ОБЛАСТЬ')}${actionButton('height','ВЫСОТА')}${actionButton('clear','ОЧИСТИТЬ')}</details></aside>`:''}</div>`;
   }
 
   const panelScrollV137=new Map();
@@ -3024,6 +3030,7 @@
     const previousStage=root.querySelector('#combat-stage');
     const shotLayer=previousStage?.dataset.sceneId===scene.id?previousStage.querySelector('.combat-shot-layer'):null;
     root.innerHTML=inBattle191(scene)?renderTactical226(scene,runtime):`<div class="scene-editor-v104">${renderTop104(scene,runtime)}${renderLeft104()}<main class="scene-center-v104"><div class="scene-session-stack-v193">${renderSession191(scene,runtime)}${renderCriticalAdvance229()}${renderLifecycle193(scene,runtime)}${renderOperation194()}</div>${renderBoard104(scene,runtime)}</main>${renderInspector104(scene,runtime)}</div>`;
+    updateWebBattleControl();
     root.querySelectorAll('.battle-tools-v226>details').forEach((node,index)=>{if(local.ui.hudDetails226?.[index]!=null)node.open=local.ui.hudDetails226[index];});
     const stage=document.getElementById('combat-stage');
     if(shotLayer)stage?.append(shotLayer);
@@ -5816,6 +5823,88 @@
       &&(!shot.targetTokenId||previewVisibleToPlayers128(scene,liveRuntime,{sourceTokenId:shot.targetTokenId})));
     return {version:4,scene:displayScene,runtime,preview,shots,lootReveal:lootReveal252?.sceneId===scene.id&&Date.now()-lootReveal252.at<16000?lootReveal252:null,sentAt:new Date().toISOString()};
   }
+  // The local mirror is allowed to hold the full scene. The network receives
+  // a separate projection with no local journal, hidden actors or sight blockers.
+  function buildWebBattleFrame(sceneId){
+    const scene=COMBAT_SCENES[sceneId];
+    if(!scene)return null;
+    const runtime=Combat.getRuntime(scene.id);
+    const fogMode=scene.fogEnabled===false?'off':scene.fogMode;
+    const sources=fogMode==='off'?[]:playerVisionSources112(scene,runtime);
+    const blockers=fogMode==='off'?null:sightBlockers105(scene,runtime),readBlockers=()=>blockers;
+    const visibleCells=fogMode==='off'?[]:visibleHexCells112(scene,runtime,sources,readBlockers).map(({x,y})=>({x,y}));
+    const visible=(point,id)=>fogMode==='off'||sources.some(source=>
+      hexDistancePoints109(scene,source.origin,point)<=source.radius&&!sightSegmentBlocked105(scene,source.origin,point,[source.token.id,id],readBlockers));
+    const visibleTokens=list(runtime.tokens).filter(token=>!token.hidden&&token.visibleToPlayers!==false&&
+      (token.playerId||token.sharesVisionWithPlayers||window.GRPGUnitSizeV184.cells(token).some(point=>visible(point,token.id))));
+    const ids=new Set(visibleTokens.map(token=>token.id));
+    const combat=inBattle191(scene),showNames=scene.showTokenNames322!==false;
+    const currentId=combat?list(runtime.initiativeOrder)[runtime.turnIndex]:'';
+    const tokens=visibleTokens.map(token=>({
+      id:token.id,name:showNames&&tokenNameVisibleToPlayers128(token)?token.name:'',
+      image:token.image||'',color:token.color,x:token.x,y:token.y,w:token.w,h:token.h,unitSize:token.unitSize,
+      footprintV184:token.footprintV184===true,rotation:token.rotation,prone:token.proneV122===true,
+      player:Boolean(token.playerId),...(token.playerId?{hp:num(token.hpCurrent),maxHp:Math.max(1,num(token.hpMax,1))}:{})
+    }));
+    const assets=list(scene.assets).filter(asset=>asset.visibleToPlayers!==false&&visible(centerOf(asset),asset.id))
+      .map(({id,x,y,w,h,rotation,opacity,image})=>({id,x,y,w,h,rotation,opacity,image}));
+    const zones=[...list(scene.templates),...thinkerZoneModels125(runtime,scene)].filter(zone=>
+      zone.visibleToPlayers!==false&&(list(zone.points).length?zone.points.every(point=>visible(point,zone.id)):visible(centerOf(zone),zone.id)))
+      .map(({id,x,y,w,h,points,shape,color,rotation})=>({id,x,y,w,h,points:list(points).map(p=>({x:p.x,y:p.y})),shape,color,rotation}));
+    return {
+      scene:{id:scene.id,name:scene.name,width:scene.width,height:scene.height,fogMode,mode:combat?'combat':'standard',
+        backgroundColor:scene.backgroundColor,backgroundImage:scene.backgroundImage,assets,zones},
+      runtime:{tokens,round:Math.max(1,num(runtime.round,1)),
+        currentId:ids.has(currentId)?currentId:null,hiddenTurn:Boolean(currentId&&!ids.has(currentId)),
+        initiative:combat&&scene.showInitiativeToPlayers?list(runtime.initiativeOrder).filter(id=>ids.has(id)):[]},
+      visibleCells
+    };
+  }
+  function updateWebBattleControl(){
+    for(const button of document.querySelectorAll('[data-battle-live-toggle]')){
+      button.textContent=webBattle?.current?'ОСТАНОВИТЬ САЙТ':'ПОКАЗАТЬ НА САЙТЕ';
+      button.disabled=Boolean(webBattle?.current?.stopping);
+      button.title=webBattle?.status||'Трансляция для игроков кампании';
+    }
+    for(const node of document.querySelectorAll('[data-battle-live-status]')){
+      node.textContent=webBattle?.status||'';
+      node.hidden=!webBattle?.status;
+    }
+  }
+  const webBattle=window.GRPGCombatLivePublisher?.(
+    (token,data)=>window.electronAPI.playerAuthV212({action:'battle-live/publish',token,data}),updateWebBattleControl
+  );
+  function webBattleCampaign(){
+    return String(App.activeCampaignId||Sync.config?.campaignId||'main');
+  }
+  function renderWebBattleControl(){
+    return '<button class="secondary" type="button" data-battle-live-toggle>ПОКАЗАТЬ НА САЙТЕ</button><small class="scene-live-status" role="status" data-battle-live-status hidden></small>';
+  }
+  function publishWebBattleStep(){
+    try{queueWebBattleStep();}catch(error){console.warn('SCENE_WEB_BATTLE_FRAME_FAILED',error);}
+  }
+  function queueWebBattleStep(){
+    const current=webBattle?.current;
+    if(!current||current.stopping)return;
+    if(!Combat.isDm()||current.token!==playerSessionV212||current.campaign!==webBattleCampaign()){
+      webBattle.stop();return;
+    }
+    const sceneId=current.followActiveMap?local.store?.session193?.activeMapId||current.sceneId:current.sceneId;
+    const frame=buildWebBattleFrame(sceneId);
+    if(frame)webBattle.add(frame);else webBattle.stop();
+  }
+  function toggleWebBattle(){
+    if(webBattle?.current){webBattle.stop();return;}
+    const scene=Combat.getScene();
+    if(!scene||!Combat.isDm())return;
+    if(!webBattle||!window.electronAPI?.playerAuthV212||!Sync.config?.enabled||!playerSessionV212){
+      Toast.show('Для трансляции войдите как ДМ с настроенной синхронизацией PocketBase','info');return;
+    }
+    try{
+      webBattle.start(scene.id,webBattleCampaign(),playerSessionV212,buildWebBattleFrame(scene.id));
+      webBattle.current.followActiveMap=activeMap193(scene.id);
+    }catch(error){Toast.show(error?.message||'Карта недоступна для трансляции','err');}
+  }
   Combat.broadcastPlayerDisplayMirror = function(){
     if(!this.isDm()||!window.electronAPI?.updatePlayerDisplayView)return;
     const id=local.store?.publishedSceneId191||'',scene=COMBAT_SCENES[id];
@@ -6306,6 +6395,7 @@
     if(t.dataset.lifecycle193){event.preventDefault();void runCommand191(()=>lifecycleCommand193(t.dataset.lifecycle193));return;}
     if(t.dataset.abilitiesOpen192){event.preventDefault();openAbilityWindow192(t.dataset.abilitiesOpen192);return;}
     if(t.hasAttribute('data-battle-mode191')){event.preventDefault();void runCommand191(()=>Combat.setBattleMode191());return;}
+    if(t.hasAttribute('data-battle-live-toggle')){event.preventDefault();toggleWebBattle();return;}
     if(t.hasAttribute('data-publish191')){event.preventDefault();void runCommand191(()=>Combat.publishToPlayers191());return;}
     if(t.id==='scene-new-v104'){event.preventDefault();addScene104();return;}
     if(t.dataset.sceneSelectV104){event.preventDefault();if(operationReason191()){Toast.show(operationReason191(),'info');return;}closeLootOverlay118();Combat.selectedSceneId=t.dataset.sceneSelectV104;Combat.selectedObject=null;local.preview=null;refreshRuntimeSources122(Combat.selectedSceneId);queueStoreSave();Combat.render();return;}

@@ -4094,7 +4094,7 @@ ipcMain.handle('players:delete', async (_event, payload) => {
 
 ipcMain.handle('player-auth-v212', async (_event, payload = {}) => {
   if (payload.action === 'logout') {playerSessionV212 = '';playerIdentityV303 = '';worldSyncClientV301.clear();return {ok:true};}
-  const allowed = new Set(['login','session','recovery/request','recovery/requests','recovery/approve','recovery/reject','recovery/confirm','galagram-v315/state','planning-v316/state','planning-v316/mutate']);
+  const allowed = new Set(['login','session','recovery/request','recovery/requests','recovery/approve','recovery/reject','recovery/confirm','galagram-v315/state','planning-v316/state','planning-v316/mutate','battle-live/publish']);
   if (!allowed.has(payload.action)) return {ok:false,message:'Неизвестная операция'};
   try {
     const config = await loadSyncConfig();
@@ -4119,7 +4119,7 @@ ipcMain.handle('player-auth-v212', async (_event, payload = {}) => {
     return result;
   } catch (error) {
     if (['login','session'].includes(payload.action)) { playerSessionV212 = ''; playerIdentityV303 = ''; worldSyncClientV301.clear(); }
-    return {ok:false,message:error.message || 'Сервер авторизации недоступен'};
+    return {ok:false,httpStatus:Number(error.status||0),message:error.message || 'Сервер авторизации недоступен'};
   }
 });
 
@@ -4214,6 +4214,27 @@ ipcMain.handle('combat:asset:save', async (_event, payload) => {
 ipcMain.handle('combat:asset:saveFile', async (_event, payload) => {
   try { return await saveCombatLocalImageFile(payload?.filePath || '', payload?.preferredStem || 'scene_asset'); }
   catch (error) { return { ok: false, message: error.message }; }
+});
+
+ipcMain.handle('combat:media:readLiveImage', async (_event, source) => {
+  try {
+    const raw = String(source || '');
+    const file = await fs.promises.realpath(raw.startsWith('file:') ? fileURLToPath(raw) : path.resolve(__dirname, 'renderer', raw));
+    const roots = [combatLocalAssetsDir(), writableWorldAssetsDir(), path.join(__dirname, 'renderer')];
+    const allowed = await Promise.all(roots.map(root => fs.promises.realpath(root).catch(() => root)));
+    if (!allowed.some(root => {
+      const relative = path.relative(root,file);
+      return relative && relative !== '..' && !relative.startsWith('..'+path.sep) && !path.isAbsolute(relative);
+    })) throw new Error('Файл находится вне папок изображений');
+    if (!/\.(?:png|jpe?g|webp|gif|bmp)$/i.test(file) || (await fs.promises.stat(file)).size > 32000000) throw new Error('Неподдерживаемое изображение');
+    const image = nativeImage.createFromPath(file);
+    if(image.isEmpty())throw new Error('Не удалось открыть изображение');
+    const {width,height}=image.getSize();
+    const sized=Math.max(width,height)>2000?image.resize(width>=height?{width:2000}:{height:2000}):image;
+    return {ok:true,image:sized.toDataURL()};
+  } catch(error) {
+    return {ok:false,message:error.message};
+  }
 });
 
 ipcMain.handle('combat:media:choose', async (_event, payload) => {

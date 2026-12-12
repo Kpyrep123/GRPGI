@@ -783,3 +783,5 @@ body.combat-stability-v108 #gm-dock-btn {
 }
 .scene-token-v104 .combat-token-name { font-size: 5px; }
 .player-scene-token-name-v104 { font-size: 8px; }
+
+.scene-live-status { color:#e7ca91; font-size:10px; max-width:32ch; overflow-wrap:anywhere; }
