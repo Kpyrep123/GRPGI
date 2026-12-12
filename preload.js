@@ -31,6 +31,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getPathForFile: file => webUtils.getPathForFile(file),
   saveCombatSound: payload => ipcRenderer.invoke('combat:sound:save', payload),
   saveCombatSoundFile: payload => ipcRenderer.invoke('combat:sound:saveFile', payload),
+  readLiveCombatImage: source => ipcRenderer.invoke('combat:media:readLiveImage', source),
   chooseCombatMedia: payload => ipcRenderer.invoke('combat:media:choose', payload),
   loadLocalCombatScenes: () => ipcRenderer.invoke('combat:local:load'),
   saveLocalCombatScenes: payload => ipcRenderer.invoke('combat:local:save', payload),
