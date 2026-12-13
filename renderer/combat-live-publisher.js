@@ -36,7 +36,15 @@
       ctx.resetTransform();
     }
     ctx.drawImage(image,0,0,canvas.width,canvas.height);
-    return canvas.toDataURL('image/webp',.78);
+    // Avoid synchronous WebP compression on the combat renderer thread.
+    const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/webp',.78));
+    if(!blob)throw Error('Не удалось подготовить изображение');
+    return new Promise((resolve,reject)=>{
+      const reader=new FileReader();
+      reader.onload=()=>resolve(reader.result);
+      reader.onerror=()=>reject(reader.error);
+      reader.readAsDataURL(blob);
+    });
   }
   async function sha(image) {
     const bytes = await crypto.subtle.digest('SHA-256',new TextEncoder().encode(image));
@@ -47,12 +55,21 @@
     const limit = 64;
     let publication = null, queue = [], running = false, retry = 0, last = '', status = '';
     function report(message) {status=message;changed();}
+    // Never stringify image data as part of a frame signature or mask cache key.
+    function mediaId(current,source){
+      if(!source)return 0;
+      if(!current.ids.has(source)){
+        if(current.ids.size>=512)current.ids.delete(current.ids.keys().next().value);
+        current.ids.set(source,++current.serial);
+      }
+      return current.ids.get(source);
+    }
     async function prepare(frame, current) {
       const media = {}, refs = new Set(), scene = frame.scene;
       let missingImages=0;
       async function resolve(source, size, mask) {
         if (!source) return '';
-        const key = JSON.stringify([source,size,mask]);
+        const key = JSON.stringify([mediaId(current,source),size,mask]);
         let pending = current.encoded.get(key);
         if (!pending) {
           pending=(async()=>{
@@ -81,7 +98,10 @@
       running = true;
       const item = queue[0], current = item.owner;
       try {
-        if (!item.payload) item.payload = item.stop ? {} : await prepare(item.frame,current);
+        if (!item.payload) {
+          const build=()=>prepare(item.frame,current);
+          item.payload=item.stop?{}:await (window.GRPGCombatDiagnostics?.measure('combat.webMedia',build)??build());
+        }
         const result = await call(current.token,{
           ...item.payload,campaign:current.campaign,stream:current.stream,seq:current.seq,
           start:current.seq===1,stop:item.stop===true
@@ -115,7 +135,8 @@
     }
     function add(frame) {
       if (!publication || publication.stopping || !frame) return;
-      const signature = JSON.stringify(frame);
+      const signature = JSON.stringify(frame,(key,value)=>
+        key==='image'||key==='backgroundImage'?mediaId(publication,value):value);
       if (signature===last) return;
       last=signature;
       // Preserve the in-flight and initial frames during long disconnects.
@@ -140,7 +161,7 @@
       get status(){return status;},
       start(sceneId,campaign,token,frame){
         if(publication)return;
-        publication={sceneId,campaign,token,stream:crypto.randomUUID(),seq:1,encoded:new Map(),sent:new Map(),stopping:false};
+        publication={sceneId,campaign,token,stream:crypto.randomUUID(),seq:1,ids:new Map(),serial:0,encoded:new Map(),sent:new Map(),stopping:false};
         last='';report('Подготовка трансляции…');add(frame);
       },
       add,

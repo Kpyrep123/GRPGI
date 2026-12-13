@@ -794,3 +794,11 @@ dialog.loot-inventory{width:min(660px,92vw);max-height:85vh;overflow:auto;backgr
 .loot-inventory button{font-size:12px;padding:5px 9px;min-height:30px}
 .loot-inventory footer{justify-content:flex-end;position:sticky;bottom:0;background:#151411}
 .scene-loot-overlay-v118[data-map-loot] .scene-loot-window-v118{overflow:auto;max-height:85vh}
+dialog.loot-inventory{width:min(920px,94vw)}
+.loot-columns{display:grid;grid-template-columns:minmax(210px,2fr) minmax(320px,3fr);gap:20px}
+.loot-grid{margin:8px 0;overflow:auto}
+.loot-grid .inventory-grid-cell-v1067{pointer-events:auto;cursor:pointer}
+.loot-grid .picked{outline:2px solid #e1bb75;outline-offset:-3px}
+.loot-columns [draggable=true]{cursor:grab}
+.player-scene-token-v104>.player-scene-token-visual-v104{outline:2px solid var(--token-accent);outline-offset:-1px}
+@media(max-width:720px){.loot-columns{grid-template-columns:100%}}
