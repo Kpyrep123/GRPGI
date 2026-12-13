@@ -27,7 +27,7 @@ const html=fs.readFileSync(path.join(root,'renderer/index.html'),'utf8');
 w.document.write(html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,''));
 // Every renderer script is evaluated unmodified, in index.html order, sharing
 // browser-style lexical globals. Only OS/cloud/bootstrap boundaries are mocked.
-for(const m of html.matchAll(/<script src="\.\/([^"?]+)[^"]*"/g))(()=>{let source=fs.readFileSync(path.join(root,'renderer',m[1]),'utf8');if(m[1]==='scene-editor-v113.js')source=source.replace('// New module is DM-only;', 'window.__sceneTestV137={autoNpc,npcDice,npcFields,combatModalBase225,lootInventory,showMapLoot,local,applyStore,visibleHexCells112,showLootOverlay118,startBoardPointer104,moveBoardPointer104,endBoardPointer104,renderSounds104,transferLootV137,scenePlayersV137,placeUnit104,tokenMoveCells,lootContextMenuV137};\n  // New module is DM-only;');vm.runInContext(source,context,{filename:m[1]});})();
+for(const m of html.matchAll(/<script src="\.\/([^"?]+)[^"]*"/g))(()=>{let source=fs.readFileSync(path.join(root,'renderer',m[1]),'utf8');if(m[1]==='scene-editor-v113.js')source=source.replace('// New module is DM-only;', 'window.__sceneTestV137={ensureNpcGear287,consumeGrenade105,searchNpc118,buildWebBattleFrame,buildCombatSnapshot104,tokenTeam122,autoNpc,npcDice,npcFields,combatModalBase225,lootInventory,showMapLoot,local,applyStore,visibleHexCells112,showLootOverlay118,startBoardPointer104,moveBoardPointer104,endBoardPointer104,renderSounds104,transferLootV137,scenePlayersV137,placeUnit104,tokenMoveCells,lootContextMenuV137};\n  // New module is DM-only;');vm.runInContext(source,context,{filename:m[1]});})();
 
 
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
@@ -49,14 +49,18 @@ for(let i=0;i<6;i++){
  const form=w.document.querySelector('#config-editor-form');for(const select of form.querySelectorAll('select')){const selected=select.querySelector('option[selected]');if(selected&&!select.multiple)select.value=selected.value;}assert.ok(form.querySelector('[name=v113n_movement]'));
  assert.equal(form.querySelector('[name=combatMoveRange]'),null);
  assert.equal(form.querySelector('[name=v113n_movement]').value,'6');
+ form.querySelector('[name=battleSide]').value='Куприум';form.querySelector('[name=battleColor]').value='#123456';
  w.currentForm=form;await run('Configurator.submit({preventDefault(){},currentTarget:window.currentForm})');
  await run('window.electronAPI.loadWorldData().then(r=>applyWorldData(r.world))');
+ assert.equal(run('NPCS.n.battleFaction.name'),'Куприум');
  assert.equal(run('NPCS.n.baseStats.movement'),6);assert.equal(run('window.GRPGStatsV113.compute(NPCS.n,{kind:"npc"}).values.movement'),8);
 }
 console.log('PASS NPC movement base 6 / effective 8 across six real saves and reloads');
 run("App.state.users.p=normalizePlayerProfileV2({...App.state.users.p,abilityBase:{strength:0},baseStats:{movement:0,inventorySlots:10,carryBase:10},modifiers:[]});Configurator.selectedType='players';Configurator.selectedId='p';Configurator.render()");
 assert.equal(w.document.querySelector('[name=v113p_movement]').value,'0');
 assert.equal(w.document.querySelector('[name=combatMoveRange]'),null);
+assert.ok(w.document.querySelector('[name=battleSide]'));
+run(`const sideForm=document.querySelector('#config-editor-form');sideForm.elements.battleSide.value='Гарнизон';sideForm.elements.battleColor.value='#654321';window.testSide=Configurator.collectEntity('players',sideForm).battleFaction;`);assert.equal(w.testSide?.color,'#654321');
 const search=w.document.querySelector('[data-wc-inventory-pool-search-v1068]');assert.ok(search);
 search.value=' ЕЛКА  броня ';search.dispatchEvent(new w.Event('input',{bubbles:true}));
 const pool=()=>[...w.document.querySelectorAll('.wc-inventory-pool-item-v1068')];
@@ -159,6 +163,7 @@ console.log('PASS rapid transfers from one corpse serialize through confirmation
 run("Combat.getRuntime().tokens.find(t=>t.id==='corpse').lootStateV118={searched:true,items:[{itemId:'b',qty:1}]}");
 api.lootInventory('s','corpse','b','p',1,[]);
 const dlg=w.document.querySelector('dialog.loot-inventory');
+dlg.querySelector('.loot-grid [data-item-id="a"]').click();
 [...dlg.querySelectorAll('button')].find(b=>b.textContent.includes('Надеть: Броня')).click();
 assert.ok(dlg.querySelector('section').textContent.includes('Броня ёлка'));
 assert.equal(run("App.state.users.p.equipmentSlots.armor||''"),'');
@@ -166,6 +171,32 @@ await dlg.querySelector('footer .primary').onclick();
 assert.equal(run("App.state.users.p.equipmentSlots.armor"),'a');
 assert.equal(run("Combat.getRuntime().tokens.find(t=>t.id==='corpse').lootStateV118.items.length"),0);
 console.log('PASS recipient draft equips armor and commits before loot');
+const received=w.document.querySelector('dialog.loot-inventory[open]');
+assert.ok(received);
+received.querySelector('[data-item-id="b"]').click();
+received.querySelectorAll('.inventory-grid-cell-v1067')[9].click();
+await received.querySelector('footer .primary').onclick();
+assert.deepEqual(clone(run('App.state.users.p.inventory.find(r=>r.itemId==="b").positions[0]')),{x:4,y:1});
+console.log('PASS loot grid persists manual positioning after delivery');
+
+run(`NPCS.n.lootTable=[{itemId:'b',chance:100,minQty:2,maxQty:2},{itemId:'a',chance:100,minQty:1,maxQty:1}];
+const freshNpc={id:'fresh',npcId:'n',hpCurrent:0,name:'Stock',visibleToPlayers:true};
+Combat.getRuntime().tokens.push(freshNpc);`);
+const fresh=run("Combat.getRuntime().tokens.find(t=>t.id==='fresh')");
+api.ensureNpcGear287(fresh);api.ensureNpcGear287(fresh);
+assert.equal(fresh.combatInventoryV120.find(r=>r.itemId==='b').qty,2);
+assert.ok(api.consumeGrenade105(fresh,'b'));
+api.searchNpc118('fresh',true);
+assert.equal(fresh.lootStateV118.items.find(r=>r.itemId==='b').qty,1);
+assert.equal(fresh.lootStateV118.items.find(r=>r.itemId==='a').copiesV287.length,1);
+run("Combat.getScene().mode='combat';Combat.getRuntime().initiativeOrder=['fresh','player','corpse'];freshNpc.proneV122=true;Combat.getRuntime().tokens.find(t=>t.id==='corpse').hidden=true");
+const webFrame=api.buildWebBattleFrame('s');
+assert.deepEqual(clone(webFrame.runtime.initiative),['fresh','player']);
+assert.ok(webFrame.runtime.tokens.find(t=>t.id==='fresh').states.includes('Лежит'));
+assert.equal(webFrame.runtime.tokens.find(t=>t.id==='fresh').color,'#123456');
+assert.equal(api.buildCombatSnapshot104('s').runtime.tokens.find(t=>t.id==='fresh').color,'#123456');
+assert.equal(api.tokenTeam122(fresh),'side:куприум');
+console.log('PASS persistent NPC stock, visible order, states and faction colors');
 
 
 await w.happyDOM.abort();fs.rmSync(scratch,{recursive:true,force:true});

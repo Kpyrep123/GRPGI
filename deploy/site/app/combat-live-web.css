@@ -10,3 +10,11 @@
 .live-battle-grid .scene-grid-lines-v232 { fill:none; stroke:#d0dbe54d; stroke-width:.02; }
 .live-battle-token-label { text-anchor:middle; font-size:.25px; font-weight:650; fill:#f9f4e8; stroke:#060910; stroke-width:.065; paint-order:stroke; }
 @media(max-width:700px){.live-battle-board{height:61dvh}}
+.live-battle-board{touch-action:none;user-select:none;cursor:grab;overscroll-behavior:contain}
+.live-battle-board:active{cursor:grabbing}
+.live-battle-order{position:relative;flex-wrap:nowrap;overflow-x:auto;padding-block:4px;scrollbar-width:thin}
+.live-battle-order span{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;min-height:32px}
+.live-battle-order img{width:26px;height:26px;border-radius:50%;object-fit:cover}
+.live-battle-order [aria-current]{background:#bd90332b;outline:1px solid #d6b273}
+.live-battle-token-label.live-state{fill:#ffe198;font-size:.29px}
+@media(max-width:700px){.live-battle-zoom button{min-width:44px;min-height:44px}.live-battle-board{height:65dvh}}

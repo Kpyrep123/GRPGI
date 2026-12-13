@@ -24,7 +24,26 @@
   window.GRPGCombatLiveWeb = {
     create({call,identity,campaign}) {
       let host, status, title, sceneMeta, order, svg, currentFrame, timer=0, abort, cursor=0, stream='', key='', zoom=1, active=false;
-      const images = new Map();
+      const images = new Map(), touches=new Map();
+      let panX=0,panY=0;
+      function resetCamera(){zoom=1;panX=panY=0;touches.clear();}
+      function scale(){
+        const {width,height}=currentFrame.scene;
+        return Math.max(.001,Math.min(svg.clientWidth/width,svg.clientHeight/height)*zoom);
+      }
+      function moveCamera(x,y,factor,dx=0,dy=0){
+        if(!currentFrame)return;
+        const rect=svg.getBoundingClientRect(),before=scale();
+        zoom=Math.min(12,Math.max(1,zoom*factor));
+        const after=scale();
+        panX+=(x-rect.left-rect.width/2)*(1/before-1/after)-dx/before;
+        panY+=(y-rect.top-rect.height/2)*(1/before-1/after)-dy/before;
+        viewBox();
+      }
+      function gesture(){
+        const [a,b]=touches.values();
+        return b?[(a.x+b.x)/2,(a.y+b.y)/2,Math.max(1,Math.hypot(a.x-b.x,a.y-b.y))]:[a.x,a.y,1];
+      }
       function clearImages(){
         for(const url of images.values())URL.revokeObjectURL(url);
         images.clear();
@@ -33,7 +52,9 @@
         if(!currentFrame)return;
         const {width,height}=currentFrame.scene;
         const w=width/zoom,h=height/zoom;
-        svg.setAttribute('viewBox',[(width-w)/2,(height-h)/2,w,h].join(' '));
+        const bound=(v,r)=>Math.max(-r,Math.min(r,v));
+        panX=bound(panX,(width-w)/2);panY=bound(panY,(height-h)/2);
+        svg.setAttribute('viewBox',[(width-w)/2+panX,(height-h)/2+panY,w,h].join(' '));
       }
       function init(node) {
         host=node;host.innerHTML=`
@@ -53,20 +74,37 @@
         sceneMeta=host.querySelector('[data-live-battle-meta]');
         order=host.querySelector('.live-battle-order');
         svg=host.querySelector('svg');
+        svg.addEventListener('wheel',e=>{
+          if(!currentFrame)return;
+          e.preventDefault();moveCamera(e.clientX,e.clientY,Math.exp(-Math.sign(e.deltaY)*.18));
+        },{passive:false});
+        svg.onpointerdown=e=>{
+          if(e.button!==0||touches.size>=2)return;
+          svg.setPointerCapture(e.pointerId);
+          touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
+        };
+        svg.onpointermove=e=>{
+          if(!touches.has(e.pointerId))return;
+          const [a,b,d]=gesture();
+          touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
+          const [x,y,next]=gesture();
+          moveCamera(x,y,next/d,x-a,y-b);
+        };
+        svg.onpointerup=svg.onpointercancel=svg.onlostpointercapture=e=>touches.delete(e.pointerId);
         for(const button of host.querySelectorAll('[data-live-zoom]')) button.onclick=()=>{
           const action=button.dataset.liveZoom;
-          zoom=action==='fit'?1:Math.max(1,Math.min(3,zoom*(action==='in'?1.25:.8)));
+          zoom=action==='fit'?1:Math.max(1,Math.min(12,zoom*(action==='in'?1.25:.8)));
           viewBox();
         };
       }
       function clear(message) {
-        currentFrame=null;zoom=1;title.textContent='Боевая сцена';sceneMeta.textContent='';
+        currentFrame=null;resetCamera();title.textContent='Боевая сцена';sceneMeta.textContent='';
         order.hidden=true;order.replaceChildren();svg.setAttribute('hidden','');svg.replaceChildren();
         status.textContent=message;
       }
       function draw(frame, seq) {
         const {scene,runtime}=frame;
-        if(currentFrame?.scene.id!==scene.id)zoom=1;
+        if(currentFrame?.scene.id!==scene.id)resetCamera();
         currentFrame=frame;
         title.textContent=scene.name||'Боевая сцена';
         const current=runtime.tokens.find(token=>token.id===runtime.currentId);
@@ -80,10 +118,15 @@
           const token=runtime.tokens.find(row=>row.id===id);
           if(!token)continue;
           const item=document.createElement('span');
-          item.textContent=token.name||'Участник';
+          item.style.borderLeft='4px solid '+rgba(token.color,'#acbac9');
+          const portrait=images.get(token.image);
+          if(portrait){const img=document.createElement('img');img.src=portrait;img.alt='';item.append(img);}
+          item.append(token.name||'№ '+(order.childElementCount+1));
           if(token.id===runtime.currentId)item.setAttribute('aria-current','step');
           order.append(item);
         }
+        const turn=order.querySelector('[aria-current]');
+        if(turn)order.scrollLeft=turn.offsetLeft-(order.clientWidth-turn.offsetWidth)/2;
         svg.removeAttribute('hidden');
         viewBox();svg.replaceChildren();
         const layer=element('g',{},svg),cover=scene.fogMode==='cover';
@@ -113,7 +156,7 @@
         }
         // Participant markers are already filtered by the DM. Allies remain
         // visible even if their footprint extends beyond the illuminated cells.
-        for(const token of runtime.tokens){
+        for(const [index,token] of runtime.tokens.entries()){
           const x=n(token.x),y=n(token.y),w=n(token.w,1),h=n(token.h,1),color=rgba(token.color,'#acbac9');
           const group=element('g',{'data-live-token':token.id},svg);
           const href=images.get(token.image),isCurrent=token.id===runtime.currentId;
@@ -122,8 +165,17 @@
           if(sizes.count>1&&token.footprintV184) {
             for(const cell of GRPGUnitSizeV184.cells(token)) element('polygon',{points:hexPoints(cell),...ring},group);
           }else element('ellipse',{cx:x+w/2,cy:y+h/2,rx:w/2,ry:h/2,...ring},group);
-          if(href)element('image',{x,y,width:w,height:h,href,preserveAspectRatio:'xMidYMid meet',
-            transform:`rotate(${n(token.rotation)+(token.prone?90:0)} ${x+w/2} ${y+h/2})`},group);
+          const circle={cx:x+w/2,cy:y+h/2,r:Math.min(w,h)/2};
+          if(href){
+            const clip=element('clipPath',{id:'portrait'+index},group);
+            element('circle',circle,clip);
+            element('image',{x,y,width:w,height:h,href,preserveAspectRatio:'xMidYMid slice',
+              'clip-path':'url(#portrait'+index+')',transform:`rotate(${n(token.rotation)} ${circle.cx} ${circle.cy})`},group);
+          }
+          element('circle',{...circle,stroke:color,'stroke-width':.065,fill:'none'},group);
+          if(isCurrent)element('circle',{...circle,r:circle.r+.08,stroke:'#ffe094','stroke-width':.05,fill:'none'},group);
+          const states=token.states?.join(' · ')||(token.prone?'Лежит':'');
+          if(states)element('text',{x:circle.cx,y:y-.09,class:'live-battle-token-label live-state'},group).textContent=states;
           const label=[token.name,token.player?`HP ${n(token.hp)}/${n(token.maxHp,1)}`:''].filter(Boolean).join(' · ');
           if(label)element('text',{x:x+w/2,y:y+h+.24,class:'live-battle-token-label'},group).textContent=label;
         }

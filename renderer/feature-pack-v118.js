@@ -194,7 +194,7 @@
   }
   function lootEditorMarkup(npc={}){
     const rows=normalizeLootTable(npc.lootTable);
-    return `<section class="npc-loot-editor-v118" data-npc-loot-editor-v118><div class="section-title">Таблица возможного лута</div><div class="small-note">Каждая строка проверяется независимо при первом обыске NPC с 0 HP. Результат сохраняется в сцене и повторно не перебрасывается.</div><div class="npc-loot-list-v118" data-config-draft-list="npc-loot">${rows.map(lootRowMarkup).join('')}</div><button class="secondary" type="button" data-add-loot-v118>+ ДОБАВИТЬ ПРЕДМЕТ</button></section>`;
+    return `<section class="npc-loot-editor-v118" data-npc-loot-editor-v118><div class="section-title">Инвентарь и добыча НПС</div><div class="small-note">При размещении НПС каждая строка проверяется один раз. Для обязательного предмета укажите 100%. НПС может использовать вещи в бою. При обыске доступен остаток.</div><div class="npc-loot-list-v118" data-config-draft-list="npc-loot">${rows.map(lootRowMarkup).join('')}</div><button class="secondary" type="button" data-add-loot-v118>+ ДОБАВИТЬ ПРЕДМЕТ</button></section>`;
   }
   if(Configurator.renderNpcEditorV60){
     const renderNpcBefore118=Configurator.renderNpcEditorV60.bind(Configurator);
